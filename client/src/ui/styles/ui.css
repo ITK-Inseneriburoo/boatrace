@@ -624,6 +624,32 @@ input[type="text"]:focus { border-color: var(--accent-dim); }
   letter-spacing: 0.05em;
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.7);
 }
+/* Stardituled: kolm lampi keskteate kohal */
+#hud-start-lights {
+  left: 50%;
+  top: 21%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 14px;
+}
+.start-lamp {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.start-lamp.on {
+  background: #e2394b;
+  box-shadow: 0 0 16px rgba(226, 57, 75, 0.8);
+  border-color: transparent;
+}
+.start-lamp.go {
+  background: #2ec46a;
+  box-shadow: 0 0 22px rgba(46, 196, 106, 0.9);
+}
+
 /* Keskteade ilmus varem hüppel; nüüd lühike pop, et sündmus oleks sündmus */
 #hud-center.pop { animation: hud-pop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1); }
 @keyframes hud-pop {

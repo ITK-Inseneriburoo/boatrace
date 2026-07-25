@@ -98,7 +98,7 @@ export class WakeSystem {
    * templid kattuvad ja moodustavad pideva V. Varem oli see ümar laik, millest
    * tekkis lihtsalt lai vahutriip ilma suunata.
    */
-  stamp(x: number, z: number, yaw: number, speedRatio: number): void {
+  stamp(x: number, z: number, yaw: number, speedRatio: number, slip = 0): void {
     if (speedRatio < 0.15 || this.stampCursor >= this.stamps.length) return;
     const s = this.stamps[this.stampCursor++];
     s.visible = true;
@@ -109,9 +109,11 @@ export class WakeSystem {
     const back = 2.2 + len / 2;
     s.position.set(x - fx * back, 2, z - fz * back);
     s.rotation.z = -yaw;
-    // Laius tuleb Kelvini poolnurgast (~19,5°) — tekstuur ise hoiab harude kuju
-    s.scale.set(len * KELVIN_SPREAD * 2, len, 1);
-    (s.material as THREE.MeshBasicMaterial).opacity = 0.14 + speedRatio * 0.26;
+    // Triivides läheb jälg laiemaks ja tugevamaks — kere lükkab vett külje ette
+    const widen = 1 + slip * 0.9;
+    s.scale.set(len * KELVIN_SPREAD * 2 * widen, len, 1);
+    (s.material as THREE.MeshBasicMaterial).opacity =
+      0.14 + speedRatio * 0.26 + slip * 0.12;
   }
 
   /** Renderda jälje uuendus (kutsu pärast kõiki stamp() kutseid) */

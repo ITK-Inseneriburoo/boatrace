@@ -52,6 +52,14 @@ import { GamepadNavigation } from "./ui/GamepadNavigation";
 
 type GameState = "menu" | "lobby" | "room" | "countdown" | "racing" | "results";
 
+/** Respawni jahutus ja puutumatus (s) */
+const RESPAWN_COOLDOWN = 1.2;
+const RESPAWN_INVULN = 1.6;
+/** Aken enne starti (s), kus gaasi andmine loeb täiuslikuks stardiks */
+const PERFECT_START_WINDOW = 0.35;
+/** Täiusliku stardi tõuge (m/s) — märgatav, aga ei asenda sõiduoskust */
+const PERFECT_START_BOOST = 5.5;
+
 interface WaterShot {
   ownerId: string;
   x: number;
@@ -104,6 +112,10 @@ export class Game {
   private mode: "solo" | "mp" = "solo";
   private countdownT = 0;
   private lastCountShown = -1;
+  /** Gaas all loenduse ajal — mootor käib kõrgematel pööretel */
+  private revving = false;
+  private perfectStartArmed = false;
+  private startLightsTimer = 0;
   private touchStartPending = false;
   private finishTimer = 0;
   private paused = false;
@@ -117,6 +129,9 @@ export class Game {
   private inContact = false;
   private scrapeAccum = 0;
   private shotReadyAt = 0;
+  private respawnReadyAt = 0;
+  /** Respawni järel lühike puutumatus: tõukeid ja tabamusi ei arvestata */
+  private invulnerableUntil = 0;
   private shots: WaterShot[] = [];
   private shotGeo = new THREE.SphereGeometry(0.7, 12, 8);
   private shotMat = new THREE.MeshStandardMaterial({
@@ -930,6 +945,11 @@ export class Game {
   /** Katkesta sõit pausimenüüst */
   private quitRace(): void {
     this.setPaused(false);
+    // Sõidust lahkumine loenduse ajal jätaks tuled ekraanile
+    this.hud.setStartLights(null);
+    this.startLightsTimer = 0;
+    this.revving = false;
+    this.perfectStartArmed = false;
     if (this.mode === "mp") {
       this.net?.send({ type: "leaveRoom" });
       this.hud.hide();
@@ -1009,6 +1029,11 @@ export class Game {
 
   private respawn(): void {
     if (!this.boat || !this.race) return;
+    // Jahutus: R oli seni spämmitav ja teleportis paadi iga vajutusega
+    if (this.engine.simTime < this.respawnReadyAt) return;
+    this.respawnReadyAt = this.engine.simTime + RESPAWN_COOLDOWN;
+    // Puutumatus: võrgus jäi respawnitud paat nulli kiirusega märklauaks
+    this.invulnerableUntil = this.engine.simTime + RESPAWN_INVULN;
     this.ghostRecorder?.markDirty();
     if (this.mode === "solo") this.hud.flashCenter(t("hud.puhasRingRikutud"), 0.9, 2);
     const g = this.race.lastGate;
@@ -1021,6 +1046,14 @@ export class Game {
       this.engine.simTime,
     );
     this.chaseCam.snapTo(this.boat.physics);
+    this.sfx.splash(0.35);
+    this.effects.burst(
+      g.center.x,
+      g.center.z,
+      0.5,
+      this.weather.waves,
+      this.engine.simTime,
+    );
     if (this.mode === "mp") this.net?.send({ type: "respawn" });
   }
 
@@ -1041,6 +1074,12 @@ export class Game {
     }
     if (this.paused && this.mode === "solo") return;
 
+    // Stardituled jäävad hetkeks rohelisena püsima ja kaovad siis
+    if (this.startLightsTimer > 0) {
+      this.startLightsTimer -= dt;
+      if (this.startLightsTimer <= 0) this.hud.setStartLights(null);
+    }
+
     if (this.state === "countdown") {
       let remaining: number;
       if (this.mode === "mp") {
@@ -1054,6 +1093,16 @@ export class Game {
         this.lastCountShown = n;
         this.hud.flashCenter(String(n), 0.9, 3);
         this.sfx.countBlip();
+      }
+      // Tuled süttivad ükshaaval: 3 s → 1 lamp, 1 s → 3 lampi
+      this.hud.setStartLights(clamp(4 - Math.ceil(remaining), 0, 3));
+      // Gaasi hoidmine loenduse ajal ei liiguta paati, aga kergitab pöördeid.
+      // Viimasel 0,35 sekundil antud gaas = täiuslik start.
+      this.revving = this.input.throttle > 0.15;
+      if (this.revving && remaining <= PERFECT_START_WINDOW && remaining > 0) {
+        this.perfectStartArmed = true;
+      } else if (!this.revving) {
+        this.perfectStartArmed = false;
       }
       this.boat?.update({ throttle: 0, steer: 0, slide: false }, this.weather.waves, this.engine.simTime, dt);
       const canStart = this.mode === "mp" ? remaining <= 0 || this.mpStarted : remaining <= 0;
@@ -1077,6 +1126,20 @@ export class Game {
           this.hud.flashCenter(t("hud.start"), 1, 3);
           this.sfx.countBlip(true);
         }
+        this.hud.setStartLights(3, true);
+        this.startLightsTimer = 0.7;
+        // Täiuslik start: õigel hetkel antud gaas annab lühikese tõuke
+        if (this.perfectStartArmed && this.boat && !this.mpResume) {
+          const p = this.boat.physics;
+          p.vel.x += p.forwardX * PERFECT_START_BOOST;
+          p.vel.z += p.forwardZ * PERFECT_START_BOOST;
+          p.speed = Math.hypot(p.vel.x, p.vel.z);
+          this.chaseCam.addTrauma(0.22);
+          this.input.rumble(0.5, 200);
+          this.hud.flashCenter(t("hud.taiuslikStart"), 1.1, 2);
+        }
+        this.perfectStartArmed = false;
+        this.revving = false;
       }
       return;
     }
@@ -1124,13 +1187,16 @@ export class Game {
       this.checkBoosts();
 
       // Paat-paadi vastu: pehme ringtõrjumine ainult oma paadile
-      for (const rb of this.remoteBoats.values()) {
-        const dx = this.boat.physics.pos.x - rb.x;
-        const dz = this.boat.physics.pos.z - rb.z;
-        const d = Math.hypot(dx, dz);
-        const minD = this.boat.physics.stats.hullRadius + 1.6;
-        if (d > 0.01 && d < minD) {
-          this.boat.physics.applyImpulse(dx / d, dz / d, (minD - d) * 0.5, 0.2);
+      const invulnerable = this.engine.simTime < this.invulnerableUntil;
+      if (!invulnerable) {
+        for (const rb of this.remoteBoats.values()) {
+          const dx = this.boat.physics.pos.x - rb.x;
+          const dz = this.boat.physics.pos.z - rb.z;
+          const d = Math.hypot(dx, dz);
+          const minD = this.boat.physics.stats.hullRadius + 1.6;
+          if (d > 0.01 && d < minD) {
+            this.boat.physics.applyImpulse(dx / d, dz / d, (minD - d) * 0.5, 0.2);
+          }
         }
       }
 
@@ -1217,6 +1283,10 @@ export class Game {
       // Kasuta lukustatud hetkepoosi nii pausil kui tulemuste ekraanil.
       const frozen = this.state === "results" || (this.paused && this.mode === "solo");
       this.boat.applyVisual(frozen ? 1 : alpha);
+      // Puutumatuse ajal vilgub paat — muidu ei saaks mängija aru, miks
+      // tõuked ja tabamused mõjuma ei hakka
+      const inv = this.engine.simTime < this.invulnerableUntil;
+      this.boat.mesh.visible = !inv || Math.sin(this.engine.simTime * 32) > -0.35;
       this.chaseCam.update(this.boat.physics, this.weather.waves, time, frameDt);
       this.sky.followTarget(this.boat.physics.pos);
       // Löök tõmbab vinjeti kokku ja lisab servadesse aberratsiooni.
@@ -1241,9 +1311,14 @@ export class Game {
     this.audio.update(frameDt);
     if (this.ownEngine && this.boat && (this.state === "racing" || this.state === "countdown")) {
       const p = this.boat.physics;
+      // Loenduse ajal paat ei liigu, aga gaasi hoides tõusevad pöörded —
+      // stardijoonel on kuulda, kes on valmis
+      const revThrottle = this.state === "countdown"
+        ? (this.revving ? 0.75 : 0)
+        : Math.abs(this.input.throttle);
       this.ownEngine.update(
         frameDt,
-        this.state === "countdown" ? 0 : Math.abs(this.input.throttle),
+        revThrottle,
         clamp(p.speed / p.stats.topSpeed, 0, 1),
         p.airborne,
         undefined,
@@ -1304,12 +1379,13 @@ export class Game {
             topSpeed: p.stats.topSpeed,
             airborne: p.airborne,
             isJet: p.stats.tyyp === "jett",
+            slip: p.slip,
           },
           frameDt,
           this.weather.waves,
           time,
         );
-        this.wake?.stamp(p.pos.x, p.pos.z, p.yaw, ratio);
+        this.wake?.stamp(p.pos.x, p.pos.z, p.yaw, ratio, p.slip);
       }
       for (const rb of this.remoteBoats.values()) {
         const stats = VEHICLES[rb.vehicle];
@@ -1466,7 +1542,8 @@ export class Game {
       shot.mesh.scale.setScalar(pulse);
 
       let remove = shot.life <= 0;
-      if (!remove && this.boat && shot.ownerId !== myId && !this.spectating) {
+      const invulnerable = this.engine.simTime < this.invulnerableUntil;
+      if (!remove && this.boat && shot.ownerId !== myId && !this.spectating && !invulnerable) {
         const p = this.boat.physics;
         const d = Math.hypot(p.pos.x - shot.x, p.pos.z - shot.z);
         if (d < p.stats.hullRadius + 1.25) {

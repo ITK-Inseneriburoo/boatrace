@@ -64,6 +64,7 @@ const et = {
   "hud.rekord": "UUS REKORD!",
   "hud.start": "START!",
   "hud.jatkub": "SÕIT JÄTKUB",
+  "hud.taiuslikStart": "TÄIUSLIK START!",
   "hud.finis": "FINIŠ!",
   "hud.boost": "HOOG!",
   "hud.boostTais": "BOOST TÄIS!",

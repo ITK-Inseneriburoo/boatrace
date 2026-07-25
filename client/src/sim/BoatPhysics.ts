@@ -44,6 +44,8 @@ export class BoatPhysics {
   boosting = false;
   /** Shift-võime aktiivsus (sõidukispetsiifiline) */
   abilityActive = false;
+  /** Külglibisemise määr 0..1 (triivi visuaal ja heli) */
+  slip = 0;
   private boostRefillDelay = 0;
   private braceActive = false;
   /** hoovus (m/s²) — jõekanjon lükkab piki rada */
@@ -80,6 +82,7 @@ export class BoatPhysics {
     this.boostEnergy = 1;
     this.boosting = false;
     this.abilityActive = false;
+    this.slip = 0;
     this.braceActive = false;
     this.boostRefillDelay = 0;
   }
@@ -259,6 +262,10 @@ export class BoatPhysics {
       else if (s.id === "kalapaat") gripNow = s.grip * 1.15;
     }
     const newLat = latSpeed * Math.exp(-gripNow * 8 * dt);
+    // Külglibisemine 0..1 — triivipritsme ja kiiluvee laiuse jaoks.
+    // Ilma selleta oli sõidukivõime (kuni 8× haarduvuse muutus) täiesti
+    // nähtamatu: mängija tundis triivi, aga ei näinud sellest midagi.
+    this.slip = Math.min(1, Math.abs(newLat) / (s.topSpeed * 0.45));
 
     this.vel.x = fx * newFwd + rx * newLat;
     this.vel.z = fz * newFwd + rz * newLat;

@@ -13,6 +13,8 @@ interface BoatLike {
   topSpeed: number;
   airborne: boolean;
   isJet: boolean;
+  /** Külglibisemine 0..1 — triivipritse ahtri alt */
+  slip?: number;
 }
 
 /**
@@ -65,6 +67,29 @@ export class Effects {
         1.6 + ratio * 2.4,
         time,
       );
+    }
+
+    // Triivipritse: külglibisemisel paiskub vesi kere alt välja libisemise
+    // vastassuunas. Sõidukivõime muudab haarduvust kuni 8× ja seni ei olnud
+    // sellest midagi näha.
+    const slip = b.slip ?? 0;
+    if (slip > 0.12 && ratio > 0.3) {
+      const drift = Math.random() < slip * 0.9 ? 1 : 0;
+      for (let k = 0; k < drift * 2; k++) {
+        const wy = getWaveHeight(waves, b.x, b.z, time);
+        const outward = Math.random() < 0.5 ? -1 : 1;
+        this.spray.spawn(
+          b.x - fx * 0.9 + rx * outward * 1.1,
+          wy + 0.12,
+          b.z - fz * 0.9 + rz * outward * 1.1,
+          rx * outward * (3.5 + slip * 6) - fx * b.speed * 0.12,
+          1.2 + Math.random() * 1.6 + slip * 1.5,
+          rz * outward * (3.5 + slip * 6) - fz * b.speed * 0.12,
+          0.45 + Math.random() * 0.35,
+          1.8 + slip * 2.6,
+          time,
+        );
+      }
     }
 
     // Jeti kukesaba ahtrist

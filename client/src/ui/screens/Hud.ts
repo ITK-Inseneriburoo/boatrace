@@ -36,6 +36,8 @@ export class Hud {
   private minimap: Minimap | null = null;
   private centerTimer = 0;
   private centerPriority = 0;
+  private startLightsEl: HTMLElement;
+  private startLamps: HTMLElement[];
   private legendEl: HTMLElement;
   private pauseEl: HTMLElement;
   private quitBtn: HTMLButtonElement;
@@ -60,6 +62,15 @@ export class Hud {
     this.centerEl = h("div", { class: "hud-item", id: "hud-center" });
     this.hintEl = h("div", { class: "hud-item", id: "hud-hint" }, t("hud.respawn"));
     this.spectatorEl = h("div", { class: "hud-item panel", id: "hud-spectator" });
+    // Stardituled: kolm lampi, mis süttivad loenduse jooksul ja lähevad
+    // stardis korraga roheliseks. Varem oli stardil ainult number + piiks.
+    this.startLamps = [0, 1, 2].map(() => h("div", { class: "start-lamp" }));
+    this.startLightsEl = h(
+      "div",
+      { class: "hud-item", id: "hud-start-lights" },
+      ...this.startLamps,
+    );
+    this.startLightsEl.style.display = "none";
     this.wrongEl.style.display = "none";
     this.spectatorEl.style.display = "none";
 
@@ -115,6 +126,7 @@ export class Hud {
       this.posEl,
       this.spectatorEl,
       this.wrongEl,
+      this.startLightsEl,
       this.centerEl,
       this.hintEl,
     );
@@ -223,6 +235,22 @@ export class Hud {
 
   setPosition(pos: number | null, total: number): void {
     this.posEl.textContent = pos === null ? "" : `${pos}./${total}.`;
+  }
+
+  /**
+   * Stardituled. `lit` = mitu punast lampi põleb (0..3);
+   * `go` = kõik roheliseks; null = peida.
+   */
+  setStartLights(lit: number | null, go = false): void {
+    if (lit === null) {
+      this.startLightsEl.style.display = "none";
+      return;
+    }
+    this.startLightsEl.style.display = "";
+    this.startLamps.forEach((lamp, i) => {
+      lamp.classList.toggle("on", go || i < lit);
+      lamp.classList.toggle("go", go);
+    });
   }
 
   setWrongWay(on: boolean): void {
