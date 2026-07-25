@@ -15,6 +15,13 @@ export interface SplatOptions {
   /** Tekstuuri kordus (maailmaühikut tsükli kohta = 1/scale) */
   texScale: number;
   detailNormals: boolean;
+  /** Veealune kaustika + märja liiva riba veepiiril (kallim aste) */
+  caustics: boolean;
+}
+
+/** installSplat tagastab uniformid, et Terrain saaks uTime't edasi anda */
+export interface SplatUniforms {
+  uTime: { value: number };
 }
 
 /**
@@ -26,8 +33,12 @@ export interface SplatOptions {
  * liiv/rohi planaarselt XZ-tasandil.
  * Vertex-color jääb alles heleduse-variatsiooni tindina (color_fragment).
  */
-export function installSplat(material: THREE.MeshStandardMaterial, o: SplatOptions): void {
+export function installSplat(
+  material: THREE.MeshStandardMaterial,
+  o: SplatOptions,
+): SplatUniforms {
   const uniforms = {
+    uTime: { value: 0 },
     uSandMap: { value: o.sand.color },
     uGrassMap: { value: o.grass.color },
     uRockMap: { value: o.rock.color },
@@ -47,6 +58,9 @@ export function installSplat(material: THREE.MeshStandardMaterial, o: SplatOptio
     Object.assign(shader.uniforms, uniforms);
     if (o.detailNormals && o.sand.normal && o.grass.normal && o.rock.normal) {
       shader.defines = { ...shader.defines, SPLAT_NORMALS: "" };
+    }
+    if (o.caustics) {
+      shader.defines = { ...shader.defines, SPLAT_CAUSTICS: "" };
     }
 
     shader.vertexShader = shader.vertexShader
@@ -74,6 +88,24 @@ export function installSplat(material: THREE.MeshStandardMaterial, o: SplatOptio
         uniform sampler2D uSandN, uGrassN, uRockN;
         uniform vec3 uSandTint, uGrassTint, uRockTint, uSnowColor, uUnderwater;
         uniform float uSnowAbove, uTexScale;
+        uniform float uTime;
+
+        // Aeglane pinnavõnge: märja liiva riba "hingab" lainega kaasa.
+        // NB: siin EI korrata Gerstneri matemaatikat (vt CLAUDE.md leping) —
+        // rannajoone jaoks piisab ühest siinusest.
+        float swellLevel() {
+          return sin(uTime * 0.55) * 0.16 + sin(uTime * 0.23 + 1.7) * 0.09;
+        }
+
+        // Kaks pööratud lainefronti; korrutis annab kaustikale iseloomuliku
+        // heledate joonte võrgustiku. Odavam kui müratekstuur või voronoi.
+        float causticPattern(vec2 p, float t) {
+          vec2 a = vec2(p.x * 0.9 + p.y * 0.45, p.y * 0.9 - p.x * 0.45);
+          float w1 = sin(a.x * 1.7 + t * 1.1) + sin(a.y * 1.9 - t * 0.8);
+          float w2 = sin(p.x * 2.3 - t * 0.9) + sin(p.y * 2.1 + t * 1.3);
+          float ridge = (1.0 - abs(w1) * 0.5) * (1.0 - abs(w2) * 0.5);
+          return pow(max(ridge, 0.0), 6.0);
+        }
 
         // Kihikaalud (liiv, rohi, kalju) kõrgusest + kaldest
         vec3 splatWeights() {
@@ -116,6 +148,23 @@ export function installSplat(material: THREE.MeshStandardMaterial, o: SplatOptio
           // Lumemütsid ja veealune toon värvidena splati peale
           float h = vSplatPos.y;
           c = mix(c, uSnowColor, clamp((h - uSnowAbove) / 4.0, 0.0, 1.0));
+
+        #ifdef SPLAT_CAUSTICS
+          float level = swellLevel();
+          // Märg liiv: veepiiri kohal tumedam riba, mis liigub lainega
+          float wet = smoothstep(1.05 + level, -0.05 + level, h);
+          c *= mix(1.0, 0.58, wet);
+
+          // Kaustika: heledad valgusvõrgud madalikul. Ookean on läbipaistev
+          // ainult viimasel poolel meetril (SHORE_ALPHA), seega sügavamal ei
+          // paistaks sellest niikuinii midagi — hoiame efekti seal, kus ta
+          // nähtav on, ja säästame ülejäänud fragmentide arvelt.
+          float depth = -(h - level);
+          float caustic = causticPattern(vSplatPos.xz * 0.55, uTime)
+            * smoothstep(1.8, 0.1, depth) * smoothstep(-0.05, 0.35, depth);
+          c += vec3(0.55, 0.78, 0.72) * caustic * 0.7;
+        #endif
+
           c = mix(uUnderwater, c, smoothstep(-1.2, -0.15, h));
           return c;
         }`,
@@ -142,8 +191,19 @@ export function installSplat(material: THREE.MeshStandardMaterial, o: SplatOptio
       #include <normal_fragment_maps>
       #endif`,
     );
+
+    // Märg liiv on ka siledam kui kuiv — muidu jääks riba ainult värvilaiguks
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <roughnessmap_fragment>",
+      `#include <roughnessmap_fragment>
+      #ifdef SPLAT_CAUSTICS
+      roughnessFactor *= mix(1.0, 0.45,
+        smoothstep(1.05 + swellLevel(), -0.05 + swellLevel(), vSplatPos.y));
+      #endif`,
+    );
   };
   material.customProgramCacheKey = () =>
-    `terrain-splat-v1:${o.detailNormals ? "n" : ""}`;
+    `terrain-splat-v2:${o.detailNormals ? "n" : ""}${o.caustics ? "c" : ""}`;
   material.needsUpdate = true;
+  return uniforms;
 }

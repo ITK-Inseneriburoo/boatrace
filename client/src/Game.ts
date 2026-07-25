@@ -454,6 +454,7 @@ export class Game {
     // kuigi kõrgema omad on juba mälus ja töötavad.
     if (userChoice) this.scheduleWorldAssetWarmup();
     this.track?.terrain.setDetailNormals(tier.terrainNormals);
+    this.track?.terrain.setCaustics(tier.caustics);
     this.track?.setSceneryDetail(tier.particleScale);
     // particleScale lubas kommentaaris "vihm, pritsmed", aga jõudis seni ainult
     // maastikudetailini — vihm ja pritsmed olid madalal ja ultral identsed.

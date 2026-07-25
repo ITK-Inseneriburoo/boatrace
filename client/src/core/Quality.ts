@@ -24,6 +24,8 @@ export interface QualityTier {
   ocean: { foamTex: boolean; shoreAlpha: boolean; planarRes: 0 | 512 | 1024 };
   /** Maastiku splat-shaderi detail-normalmapid */
   terrainNormals: boolean;
+  /** Veealune kaustika + märja liiva riba rannajoonel */
+  caustics: boolean;
   /** Paadiklaasi füüsiline transmission (kallis — eraldi render-pass) */
   glassTransmission: boolean;
 }
@@ -44,6 +46,7 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     particleScale: 1.0,
     ocean: { foamTex: true, shoreAlpha: true, planarRes: 1024 },
     terrainNormals: true,
+    caustics: true,
     glassTransmission: true,
   },
   korge: {
@@ -57,6 +60,7 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     particleScale: 1.0,
     ocean: { foamTex: true, shoreAlpha: true, planarRes: 512 },
     terrainNormals: true,
+    caustics: true,
     glassTransmission: true,
   },
   keskmine: {
@@ -70,6 +74,7 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     particleScale: 0.7,
     ocean: { foamTex: true, shoreAlpha: false, planarRes: 0 },
     terrainNormals: true,
+    caustics: false,
     glassTransmission: true,
   },
   madal: {
@@ -84,6 +89,7 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     particleScale: 0.4,
     ocean: { foamTex: false, shoreAlpha: false, planarRes: 0 },
     terrainNormals: false,
+    caustics: false,
     glassTransmission: false,
   },
 };

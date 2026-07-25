@@ -371,6 +371,7 @@ export class TrackWorld {
   }
 
   update(waves: WaveSet, time: number, nextGate: number): void {
+    this.terrain.update(time);
     this.punaneField.update(waves, time, nextGate);
     this.rohelineField.update(waves, time, nextGate);
     this.startField.update(waves, time, nextGate === 0 ? 0 : -1);

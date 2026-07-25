@@ -3,7 +3,7 @@ import type { TrackDef } from "@shared/tracks";
 import { clamp, fbm2, smoothstep } from "@shared/math";
 import { loadPbrSet } from "../core/Textures";
 import { currentTier } from "../core/Quality";
-import { installSplat, type SplatOptions } from "./materials/terrainSplat";
+import { installSplat, type SplatOptions, type SplatUniforms } from "./materials/terrainSplat";
 
 const GRID = 256;
 
@@ -89,13 +89,18 @@ export class Terrain {
     }
 
     // --- 2. Kanali süvendamine splaini äärde ---
-    // Iga rastripunkti kaugus lähimast polyline-lõigust
+    // Kaugusväli rasteriseerimisega: iga lõik stambib ainult oma
+    // carveWidth-raadiusega riba. Varem käidi kõik 65 536 rastripunkti läbi ja
+    // skaneeriti igaühe jaoks kõik 512 lõiku (~33,5 mln arvutust, sünkroonselt
+    // ja uuesti igal rajavahetusel). Tulemus on identne: kaugem kui carveWidth
+    // ei mõjutanud niikuinii midagi.
+    const carveDist2 = carveDistanceField(routePolyline, t.size, this.cell, t.carveWidth);
+    const carveW2 = t.carveWidth * t.carveWidth;
     for (let iz = 0; iz < GRID; iz++) {
       for (let ix = 0; ix < GRID; ix++) {
-        const x = -t.size / 2 + ix * this.cell;
-        const z = -t.size / 2 + iz * this.cell;
-        const d = distToPolyline(x, z, routePolyline);
-        if (d < t.carveWidth) {
+        const d2 = carveDist2[iz * GRID + ix];
+        if (d2 < carveW2) {
+          const d = Math.sqrt(d2);
           const k = smoothstep(t.carveWidth, t.carveWidth * 0.55, d); // 1 keskel
           const i = iz * GRID + ix;
           const carved = -5.5;
@@ -121,6 +126,8 @@ export class Terrain {
     const snow = new THREE.Color(0xeef2f5);
     const snowAbove = pal?.snowAbove ?? Infinity;
     const dark = new THREE.Color(0x2b3c38); // veealune
+    // Üks taaskasutatav Color 65 536 lühiealise asemel (GC-surve)
+    const c = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -128,7 +135,6 @@ export class Terrain {
       const h = this.getHeight(x, z);
       pos.setY(i, h);
 
-      const c = new THREE.Color();
       if (h < -0.4) c.copy(dark);
       else if (h < 0.9) c.copy(sand);
       else if (h < 5.5) c.copy(grass).lerp(sand, clamp(1 - (h - 0.9) / 1.4, 0, 1) * 0.7);
@@ -180,6 +186,7 @@ export class Terrain {
 
   private splatOpts: SplatOptions | null = null;
   private splatMat: THREE.MeshStandardMaterial | null = null;
+  private splatUniforms: SplatUniforms | null = null;
 
   private async installSplatAsync(
     geo: THREE.BufferGeometry,
@@ -221,9 +228,23 @@ export class Terrain {
       underwaterColor: new THREE.Color(0x2b3c38),
       texScale: 1 / 6,
       detailNormals: currentTier.terrainNormals,
+      caustics: currentTier.caustics,
     };
     this.splatMat = mat;
-    installSplat(mat, this.splatOpts);
+    this.splatUniforms = installSplat(mat, this.splatOpts);
+  }
+
+  /** Kaustika ja märja liiva animatsioon (kutsub TrackWorld.update) */
+  update(time: number): void {
+    if (this.splatUniforms) this.splatUniforms.uTime.value = time;
+  }
+
+  /** Astmevahetus: kaustika sisse/välja (shader kompileerub ümber) */
+  setCaustics(enabled: boolean): void {
+    if (!this.splatOpts || !this.splatMat) return;
+    if (this.splatOpts.caustics === enabled) return;
+    this.splatOpts.caustics = enabled;
+    this.splatUniforms = installSplat(this.splatMat, this.splatOpts);
   }
 
   /** Astmevahetus: normal-mapid sisse/välja (shader kompileerub ümber) */
@@ -231,7 +252,7 @@ export class Terrain {
     if (!this.splatOpts || !this.splatMat) return;
     if (this.splatOpts.detailNormals === enabled) return;
     this.splatOpts.detailNormals = enabled;
-    installSplat(this.splatMat, this.splatOpts);
+    this.splatUniforms = installSplat(this.splatMat, this.splatOpts);
   }
 
   /** Bilineaarne kõrgusproov maailmakoordinaatides */
@@ -262,18 +283,46 @@ export class Terrain {
   }
 }
 
-function distToPolyline(x: number, z: number, line: THREE.Vector2[]): number {
-  let best = Infinity;
+/**
+ * Ruuduline kaugusväli (RUUTKAUGUSED) raja polüjooneni, piiratud raadiusega.
+ *
+ * Iga lõik käib läbi ainult need rastripunktid, mis jäävad tema
+ * ümbritsevasse `radius`-võrra laiendatud kasti — see on O(lõigud × pintsel)
+ * asemel O(rastripunktid × lõigud). Kaugemad punktid jäävad Infinity peale,
+ * mis on kutsujale sama hea kui "väljaspool kanalit".
+ */
+function carveDistanceField(
+  line: THREE.Vector2[],
+  size: number,
+  cell: number,
+  radius: number,
+): Float32Array {
+  const out = new Float32Array(GRID * GRID).fill(Infinity);
+  const half = size / 2;
+
   for (let i = 0; i < line.length; i++) {
     const a = line[i];
     const b = line[(i + 1) % line.length];
     const abx = b.x - a.x, abz = b.y - a.y;
-    const apx = x - a.x, apz = z - a.y;
     const len2 = abx * abx + abz * abz;
-    const t = len2 > 0 ? clamp((apx * abx + apz * abz) / len2, 0, 1) : 0;
-    const dx = apx - abx * t, dz = apz - abz * t;
-    const d = dx * dx + dz * dz;
-    if (d < best) best = d;
+
+    const ix0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - radius + half) / cell));
+    const ix1 = Math.min(GRID - 1, Math.ceil((Math.max(a.x, b.x) + radius + half) / cell));
+    const iz0 = Math.max(0, Math.floor((Math.min(a.y, b.y) - radius + half) / cell));
+    const iz1 = Math.min(GRID - 1, Math.ceil((Math.max(a.y, b.y) + radius + half) / cell));
+
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const z = -half + iz * cell;
+      const row = iz * GRID;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        const x = -half + ix * cell;
+        const apx = x - a.x, apz = z - a.y;
+        const t = len2 > 0 ? clamp((apx * abx + apz * abz) / len2, 0, 1) : 0;
+        const dx = apx - abx * t, dz = apz - abz * t;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < out[row + ix]) out[row + ix] = d2;
+      }
+    }
   }
-  return Math.sqrt(best);
+  return out;
 }

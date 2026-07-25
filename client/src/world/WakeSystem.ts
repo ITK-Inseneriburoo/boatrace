@@ -7,6 +7,10 @@ import * as THREE from "three";
  */
 /** Hääbumise ajakonstant (s): jälg langeb ~5%-ni umbes 8 sekundiga */
 const FADE_TAU = 2.4;
+/** Kelvini kiiluvee poolnurk ~19,5° → tan ≈ 0,354 */
+const KELVIN_SPREAD = 0.354;
+/** Templite arv: 3 paati × ~8 mängijat + varu */
+const STAMP_COUNT = 32;
 
 export class WakeSystem {
   readonly texture: THREE.Texture;
@@ -19,7 +23,8 @@ export class WakeSystem {
   private fadeQuad: THREE.Mesh;
   private stamps: THREE.Mesh[] = [];
   private stampCursor = 0;
-  private stampMat: THREE.MeshBasicMaterial;
+  private stampGeo: THREE.PlaneGeometry;
+  private wedgeTex: THREE.CanvasTexture;
 
   constructor(worldSize: number) {
     this.worldSize = worldSize;
@@ -56,18 +61,21 @@ export class WakeSystem {
     this.fadeQuad.renderOrder = 0;
     this.scene.add(this.fadeQuad);
 
-    // Templid: taaskasutatav hulk pehmeid laike
-    const stampGeo = new THREE.PlaneGeometry(1, 1);
-    const tex = softTexture();
-    this.stampMat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      opacity: 0.5,
-      blending: THREE.AdditiveBlending,
-      depthTest: false,
-    });
-    for (let i = 0; i < 32; i++) {
-      const m = new THREE.Mesh(stampGeo, this.stampMat);
+    // Templid: taaskasutatav hulk Kelvini kiiluvee kiile.
+    // NB: igal templil on OMA materjal. Varem jagasid kõik üht ja `stamp()`
+    // seadis sellele opacity — nii määras viimasena tembeldatud paat kogu
+    // kaadri kõigi paatide jälje tugevuse.
+    this.stampGeo = new THREE.PlaneGeometry(1, 1);
+    this.wedgeTex = kelvinWedgeTexture();
+    for (let i = 0; i < STAMP_COUNT; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.wedgeTex,
+        transparent: true,
+        opacity: 0.5,
+        blending: THREE.AdditiveBlending,
+        depthTest: false,
+      });
+      const m = new THREE.Mesh(this.stampGeo, mat);
       m.rotation.x = -Math.PI / 2;
       m.position.y = 2;
       m.visible = false;
@@ -83,18 +91,27 @@ export class WakeSystem {
     this.stampCursor = 0;
   }
 
-  /** Templi paadi kiiluvesi (kutsu iga paadi kohta) */
+  /**
+   * Templi paadi kiiluvesi (kutsu iga paadi kohta).
+   *
+   * Tempel on Kelvini kiil: tipp ahtris, kaks haru laiali taha. Järjestikused
+   * templid kattuvad ja moodustavad pideva V. Varem oli see ümar laik, millest
+   * tekkis lihtsalt lai vahutriip ilma suunata.
+   */
   stamp(x: number, z: number, yaw: number, speedRatio: number): void {
     if (speedRatio < 0.15 || this.stampCursor >= this.stamps.length) return;
     const s = this.stamps[this.stampCursor++];
     s.visible = true;
-    // Ahtri taha
+
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    s.position.set(x - fx * 2.2, 2, z - fz * 2.2);
+    // Kiil ulatub ahtrist taha; quad'i kese on poole pikkuse võrra tagapool
+    const len = 7.5 + speedRatio * 7;
+    const back = 2.2 + len / 2;
+    s.position.set(x - fx * back, 2, z - fz * back);
     s.rotation.z = -yaw;
-    const w = 3.2 + speedRatio * 2.2;
-    s.scale.set(w, w * 1.7, 1);
-    (s.material as THREE.MeshBasicMaterial).opacity = 0.16 + speedRatio * 0.3;
+    // Laius tuleb Kelvini poolnurgast (~19,5°) — tekstuur ise hoiab harude kuju
+    s.scale.set(len * KELVIN_SPREAD * 2, len, 1);
+    (s.material as THREE.MeshBasicMaterial).opacity = 0.14 + speedRatio * 0.26;
   }
 
   /** Renderda jälje uuendus (kutsu pärast kõiki stamp() kutseid) */
@@ -118,10 +135,10 @@ export class WakeSystem {
     this.rt.dispose();
     this.fadeQuad.geometry.dispose();
     (this.fadeQuad.material as THREE.Material).dispose();
-    // Kõik templid jagavad üht geomeetriat ja materjali
-    this.stamps[0]?.geometry.dispose();
-    this.stampMat.map?.dispose();
-    this.stampMat.dispose();
+    // Geomeetria ja tekstuur on jagatud, materjalid templipõhised
+    this.stampGeo.dispose();
+    this.wedgeTex.dispose();
+    for (const s of this.stamps) (s.material as THREE.Material).dispose();
     this.stamps.length = 0;
   }
 
@@ -134,15 +151,50 @@ export class WakeSystem {
   }
 }
 
-function softTexture(): THREE.CanvasTexture {
+/**
+ * Kelvini kiiluvee tempel. Tekstuuri v-telg jookseb ahtrist (v=0) taha (v=1);
+ * see langeb kokku templi kohaliku +Y-ga pärast pöördeid (vt stamp()).
+ *
+ * Kiil koosneb kahest lahknevast harust (~19,5° Kelvini poolnurk) ja
+ * pehmemast keskrajast nende vahel.
+ */
+function kelvinWedgeTexture(): THREE.CanvasTexture {
+  const N = 128;
   const c = document.createElement("canvas");
-  c.width = c.height = 64;
+  c.width = c.height = N;
   const g = c.getContext("2d")!;
-  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
-  grad.addColorStop(0, "rgba(255,255,255,0.85)");
-  grad.addColorStop(0.5, "rgba(255,255,255,0.3)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
+  const img = g.createImageData(N, N);
+
+  for (let j = 0; j < N; j++) {
+    // Canvas'e rida 0 on ülemine; CanvasTexture pöörab (flipY) → v = 1 seal.
+    const behind = 1 - j / (N - 1); // 0 = ahtri juures, 1 = kõige kaugemal
+    for (let i = 0; i < N; i++) {
+      const u = (i / (N - 1)) * 2 - 1; // -1..1 külgsuunas
+
+      // Haru asub sellel kaugusel positsioonil ±behind
+      const armDist = Math.abs(Math.abs(u) - behind);
+      // Haru läheb kaugemale minnes laiemaks ja tuhmimaks
+      const armWidth = 0.05 + behind * 0.13;
+      const arm =
+        Math.max(0, 1 - armDist / armWidth) ** 1.7 * (1 - behind * 0.72);
+
+      // Keskrada: kitsas ahtri taga, hajub laiali
+      const trailWidth = 0.1 + behind * 0.42;
+      const trail = Math.max(0, 1 - Math.abs(u) / trailWidth) ** 2 * (1 - behind) * 0.55;
+
+      // Pehme sulgemine servades, et quad'i piir ei jääks nähtavaks
+      const edge = Math.max(0, 1 - Math.abs(u)) ** 0.5 * (1 - behind ** 3);
+      const a = Math.min(1, (arm + trail) * edge);
+
+      const o = (j * N + i) * 4;
+      img.data[o] = 255;
+      img.data[o + 1] = 255;
+      img.data[o + 2] = 255;
+      img.data[o + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
 }
