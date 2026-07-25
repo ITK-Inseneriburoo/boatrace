@@ -9,6 +9,8 @@ import { trackAsset } from "../core/AssetLoading";
 const rgbeLoader = new RGBELoader();
 /** Välgusähvatuse värv, mille poole udu hetkeks nihkub */
 const FLASH_COLOR = new THREE.Color(0xdfe9f2);
+/** Abivärv lerp'imiseks (väldi kaadripõhist allokatsiooni) */
+const TMP = new THREE.Color();
 const hdriCache = new Map<string, Promise<THREE.DataTexture | null>>();
 
 /** Lae HDRI astme järgi (2k ainult ultra), 2k puudumisel 1k; viga → null */
@@ -97,26 +99,9 @@ export class SkySystem {
     // Alati kõigepealt protseduuriline taevas (HDRI on async täiendus)
     this.sky.visible = true;
     this.engine.scene.background = null;
-    const u = this.sky.material.uniforms;
-    u.turbidity.value = p.turbidity;
-    u.rayleigh.value = p.rayleigh;
-    u.mieCoefficient.value = p.mieCoefficient;
-    u.mieDirectionalG.value = p.mieDirectionalG;
-
-    const phi = THREE.MathUtils.degToRad(90 - p.sunElevation);
-    const theta = THREE.MathUtils.degToRad(p.sunAzimuth);
-    this.sunDir.setFromSphericalCoords(1, phi, theta);
-    u.sunPosition.value.copy(this.sunDir);
-
-    this.sunLight.position.copy(this.sunDir).multiplyScalar(300);
-    this.sunLight.color.set(p.sunColor);
-    this.sunLight.intensity = p.sunIntensity;
-    this.hemiLight.color.set(p.hemiSkyColor);
-    this.hemiLight.groundColor.set(p.hemiGroundColor);
-    this.hemiLight.intensity = p.hemiIntensity;
 
     this.engine.scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
-    this.engine.renderer.toneMappingExposure = p.exposure;
+    this.setLook(p, p, 1);
 
     this.captureSky();
     this.lightningTimer = 4 + Math.random() * 8;
@@ -130,6 +115,46 @@ export class SkySystem {
       this.presetReady = Promise.resolve();
     }
     return this.presetReady;
+  }
+
+  /**
+   * Ilmade ristihäive: lerbib valguse, udu, särituse ja taevashaderi
+   * parameetrid. applyPreset teeb ühekordse töö (HDRI, cube-capture, udu
+   * objekt) — see meetod on odav ja jookseb iga kaadri.
+   */
+  setLook(from: WeatherPreset, to: WeatherPreset, k: number): void {
+    const lerp = (a: number, b: number): number => a + (b - a) * k;
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = lerp(from.turbidity, to.turbidity);
+    u.rayleigh.value = lerp(from.rayleigh, to.rayleigh);
+    u.mieCoefficient.value = lerp(from.mieCoefficient, to.mieCoefficient);
+    u.mieDirectionalG.value = lerp(from.mieDirectionalG, to.mieDirectionalG);
+
+    const phi = THREE.MathUtils.degToRad(90 - lerp(from.sunElevation, to.sunElevation));
+    const theta = THREE.MathUtils.degToRad(lerp(from.sunAzimuth, to.sunAzimuth));
+    this.sunDir.setFromSphericalCoords(1, phi, theta);
+    u.sunPosition.value.copy(this.sunDir);
+
+    this.sunLight.position.copy(this.sunDir).multiplyScalar(300);
+    this.sunLight.color.set(from.sunColor).lerp(TMP.set(to.sunColor), k);
+    this.sunLight.intensity = lerp(from.sunIntensity, to.sunIntensity);
+    this.hemiLight.color.set(from.hemiSkyColor).lerp(TMP.set(to.hemiSkyColor), k);
+    this.hemiLight.groundColor
+      .set(from.hemiGroundColor)
+      .lerp(TMP.set(to.hemiGroundColor), k);
+    // HDRI olemasolul annab IBL põhi-ambient'i ja hemi jääb sosinaks
+    const hemiOf = (w: WeatherPreset): number =>
+      !this.sky.visible && w.hdriHemiIntensity !== undefined
+        ? w.hdriHemiIntensity
+        : w.hemiIntensity;
+    this.hemiLight.intensity = lerp(hemiOf(from), hemiOf(to));
+
+    const fog = this.engine.scene.fog;
+    if (fog instanceof THREE.FogExp2) {
+      fog.color.set(from.fogColor).lerp(TMP.set(to.fogColor), k);
+      fog.density = lerp(from.fogDensity, to.fogDensity);
+    }
+    this.engine.renderer.toneMappingExposure = lerp(from.exposure, to.exposure);
   }
 
   whenReady(): Promise<void> {

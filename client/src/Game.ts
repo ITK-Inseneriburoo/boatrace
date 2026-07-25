@@ -52,6 +52,10 @@ import { GamepadNavigation } from "./ui/GamepadNavigation";
 
 type GameState = "menu" | "lobby" | "room" | "countdown" | "racing" | "results";
 
+/** Ilmade ristihäive kestus (s) */
+const WEATHER_BLEND_SEC = 1.3;
+const lerpNum = (a: number, b: number, k: number): number => a + (b - a) * k;
+
 /** Respawni jahutus ja puutumatus (s) */
 const RESPAWN_COOLDOWN = 1.2;
 const RESPAWN_INVULN = 1.6;
@@ -99,6 +103,9 @@ export class Game {
   private weather: WeatherPreset = WEATHERS.paike;
   /** Kas applyWeather on vähemalt korra päriselt jooksnud (algväärtus ei loe) */
   private weatherApplied = false;
+  /** Ristihäive: lähtepreset ja edenemine 0..1 (1 = valmis) */
+  private weatherFrom: WeatherPreset | null = null;
+  private weatherBlend = 1;
   private _state: GameState = "menu";
   private get state(): GameState {
     return this._state;
@@ -414,6 +421,9 @@ export class Game {
     // captureSky() on sünkroonne 6-tahuline kuubirender + PMREM. Sõidu start
     // kutsus seda seni tingimusteta, ka siis kui menüüs oli juba sama ilm.
     if (this.weatherApplied && this.weather === w) return;
+    // Ristihäive eelmiselt ilmalt uuele. Ilma vahetus toimub menüüs või
+    // tulemuste ekraani "järgmine ilm" nupust — seal oli varem järsk lõige.
+    const previous = this.weatherApplied ? this.weather : null;
     this.weatherApplied = true;
     this.weather = w;
     this.sky.applyPreset(w);
@@ -426,7 +436,16 @@ export class Game {
     // võtavad sama väärtuse buildBoatModel'is
     setCurrentEnvIntensity(w.envMapIntensity);
     applyEnvIntensityTo(this.engine.scene);
-    this.engine.pipeline.setGrade(w.grade);
+
+    if (previous) {
+      this.weatherFrom = previous;
+      this.weatherBlend = 0;
+      this.updateWeatherBlend(0);
+    } else {
+      this.weatherFrom = null;
+      this.weatherBlend = 1;
+      this.engine.pipeline.setGrade(w.grade);
+    }
   }
 
   /**
@@ -441,6 +460,30 @@ export class Game {
     const idle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
     if (idle) idle(run, { timeout: 2500 });
     else window.setTimeout(run, 1200);
+  }
+
+  /** Üks samm ilmade ristihäivest (vt applyWeather) */
+  private updateWeatherBlend(dt: number): void {
+    const from = this.weatherFrom;
+    if (!from) return;
+    this.weatherBlend = Math.min(1, this.weatherBlend + dt / WEATHER_BLEND_SEC);
+    // Smoothstep, et algus ja lõpp ei oleks järsud
+    const x = this.weatherBlend;
+    const k = x * x * (3 - 2 * x);
+    const to = this.weather;
+    this.sky.setLook(from, to, k);
+    this.ocean.setLook(from, to, k);
+    this.engine.pipeline.setGrade({
+      vignette: lerpNum(from.grade.vignette, to.grade.vignette, k),
+      saturation: lerpNum(from.grade.saturation, to.grade.saturation, k),
+      contrast: lerpNum(from.grade.contrast, to.grade.contrast, k),
+      lift: [
+        lerpNum(from.grade.lift[0], to.grade.lift[0], k),
+        lerpNum(from.grade.lift[1], to.grade.lift[1], k),
+        lerpNum(from.grade.lift[2], to.grade.lift[2], k),
+      ],
+    });
+    if (this.weatherBlend >= 1) this.weatherFrom = null;
   }
 
   private applyGraphics(level: GraphicsLevel, userChoice = true): void {
@@ -1070,6 +1113,7 @@ export class Game {
 
   private update(dt: number): void {
     this.sky.update(dt);
+    if (this.weatherBlend < 1) this.updateWeatherBlend(dt);
     this.updateGamepadUi();
 
     const inRace = this.state === "racing" || this.state === "countdown";

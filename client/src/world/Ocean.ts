@@ -8,6 +8,8 @@ import fragSrc from "./ocean.frag.glsl?raw";
 const NEAR_SIZE = 600;
 const NEAR_SEGS = 220;
 const FAR_OUTER = 3500;
+/** Abivärv lerp'imiseks (väldi kaadripõhist allokatsiooni) */
+const TMP = new THREE.Color();
 
 /** Perioodiline RGBA müratekstuur (tile'ib sujuvalt) */
 function makeNoiseTexture(size = 256): THREE.DataTexture {
@@ -185,12 +187,22 @@ export class Ocean {
 
   applyWeather(p: WeatherPreset): void {
     this.setWaves(p.waves);
+    this.setLook(p, p, 1);
+  }
+
+  /**
+   * Ilmade vaheline ristihäive: lerbib ainult VÄLIMUSE parameetreid.
+   * Laineseti EI lerbita — see peab jääma CPU (shared/waves.ts) ja GPU vahel
+   * identseks, muidu ei istu paadid nähtavatel lainetel (vt CLAUDE.md).
+   */
+  setLook(from: WeatherPreset, to: WeatherPreset, k: number): void {
     const u = this.material.uniforms;
-    (u.uWaterDeep.value as THREE.Color).set(p.waterDeep);
-    (u.uWaterShallow.value as THREE.Color).set(p.waterShallow);
-    u.uFoamLevel.value = p.foamLevel;
-    (u.uSunColor.value as THREE.Color).set(p.sunColor);
-    u.uSunBoost.value = p.sunBoost ?? 6.0;
+    (u.uWaterDeep.value as THREE.Color).set(from.waterDeep).lerp(TMP.set(to.waterDeep), k);
+    (u.uWaterShallow.value as THREE.Color).set(from.waterShallow).lerp(TMP.set(to.waterShallow), k);
+    u.uFoamLevel.value = from.foamLevel + (to.foamLevel - from.foamLevel) * k;
+    (u.uSunColor.value as THREE.Color).set(from.sunColor).lerp(TMP.set(to.sunColor), k);
+    const b0 = from.sunBoost ?? 6.0, b1 = to.sunBoost ?? 6.0;
+    u.uSunBoost.value = b0 + (b1 - b0) * k;
   }
 
   setWaves(waves: WaveSet): void {
