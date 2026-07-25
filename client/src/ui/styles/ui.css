@@ -30,13 +30,29 @@ html, body {
   pointer-events: none;
 }
 
+/* Ekraanivahetus oli kõva display-lõige. Nüüd lühike ristihäive: väljuv ekraan
+   jääb .leaving-klassiga hetkeks alles ja tuhmub, sisenev libiseb sisse. */
 #ui .screen {
   position: absolute;
   inset: 0;
   display: none;
   pointer-events: auto;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
 }
-#ui .screen.active { display: flex; }
+#ui .screen.active,
+#ui .screen.leaving,
+#ui .screen.entering { display: flex; }
+#ui .screen.active {
+  opacity: 1;
+  transform: none;
+}
+#ui .screen.leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
 
 .panel {
   background: var(--panel);
@@ -140,6 +156,104 @@ input[type="text"]:focus { border-color: var(--accent-dim); }
   color: #ffe2a8;
   font-size: 0.9rem;
   text-align: center;
+}
+
+/* Katkenud ühenduse tekst eristub ühendumise omast */
+.warning { color: #ffc657; }
+
+/* Lühiajalised teated — nähtavad igas olekus, ka menüüs ja tulemustes */
+.toast-host {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  pointer-events: none;
+  padding: 0 12px;
+  max-width: min(560px, calc(100vw - 24px));
+}
+.toast {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  text-align: center;
+  background: rgba(12, 26, 36, 0.92);
+  border: 1px solid var(--panel-border);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.toast.shown { opacity: 1; transform: none; }
+.toast-error {
+  background: rgba(46, 16, 20, 0.92);
+  border-color: rgba(255, 138, 138, 0.4);
+  color: #ffd9d9;
+}
+
+/* Tulemuste tabel: read ilmuvad astmeliselt, kolm esimest saavad medalivärvi */
+.result-row {
+  opacity: 0;
+  animation: result-in 0.35s ease-out forwards;
+  animation-delay: var(--row-delay, 0ms);
+}
+@keyframes result-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+.result-row.medal-1 td:first-child { color: #ffd15c; font-weight: 700; }
+.result-row.medal-2 td:first-child { color: #d6dde2; font-weight: 700; }
+.result-row.medal-3 td:first-child { color: #d79a63; font-weight: 700; }
+
+.laps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9rem;
+  color: var(--text-dim);
+  min-width: 190px;
+}
+.laps-title { margin-bottom: 4px; }
+.lap-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  opacity: 0;
+  animation: result-in 0.3s ease-out forwards;
+  animation-delay: var(--row-delay, 0ms);
+}
+.lap-row.best {
+  color: var(--accent, #2ec4b6);
+  background: rgba(46, 196, 182, 0.1);
+  font-weight: 600;
+}
+
+/* Kasutaja süsteemieelistus: ekraaniüleminekud, vilkumine ja pop-animatsioonid
+   maha. Varem kaeti ainult käivituskuva (index.html). */
+@media (prefers-reduced-motion: reduce) {
+  #ui .screen,
+  .toast {
+    transition: none;
+    transform: none;
+  }
+  #hud-center.pop,
+  #hud-wrongway,
+  .result-row,
+  .lap-row {
+    animation: none;
+  }
+  .result-row,
+  .lap-row { opacity: 1; }
+  #hud-wrongway { opacity: 1; }
 }
 
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -509,6 +623,13 @@ input[type="text"]:focus { border-color: var(--accent-dim); }
   font-weight: 900;
   letter-spacing: 0.05em;
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.7);
+}
+/* Keskteade ilmus varem hüppel; nüüd lühike pop, et sündmus oleks sündmus */
+#hud-center.pop { animation: hud-pop 0.32s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes hud-pop {
+  0% { transform: translate(-50%, -50%) scale(0.72); opacity: 0; }
+  60% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
 }
 #hud-hint {
   left: 50%;

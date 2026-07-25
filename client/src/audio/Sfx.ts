@@ -87,23 +87,32 @@ export class Sfx {
     osc.stop(t + dur + 0.05);
   }
 
-  /** UI klõps */
-  click(): void {
+  /**
+   * UI klõps. Variandid eristavad tegevust: "vali" on hele ja lühike,
+   * "tagasi" madalam, "keelatud" nüri ja pikem.
+   */
+  click(variant: "select" | "back" | "denied" = "select"): void {
     const ctx = this.ctx;
     if (!ctx || !this.audio.sfxBus) return;
     const t = ctx.currentTime;
+    const [freq, q, gain, dur] =
+      variant === "back"
+        ? [1250, 5, 0.12, 0.07]
+        : variant === "denied"
+          ? [420, 2.5, 0.14, 0.16]
+          : [2200, 6, 0.15, 0.06];
     const src = ctx.createBufferSource();
     src.buffer = this.audio.noise;
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
-    bp.frequency.value = 2200;
-    bp.Q.value = 6;
+    bp.frequency.value = freq;
+    bp.Q.value = q;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.15, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(bp).connect(g).connect(this.audio.sfxBus);
     src.start(t, Math.random());
-    src.stop(t + 0.08);
+    src.stop(t + dur + 0.02);
   }
 
   /** Kõuemürin — delaySec = kaugus välgust */

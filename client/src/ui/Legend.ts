@@ -10,7 +10,6 @@ const RIDA: [string, string][] = [
   ["Tühik", "Veekahur"],
   ["R", "Tagasi rajale"],
   ["H", "Juhtimise legend"],
-  ["1 · 2 · 3", "—"],
 ];
 
 const VAATLEJA: [string, string][] = [
@@ -39,10 +38,7 @@ export function buildLegend(includeSpectator = true): HTMLElement {
       ),
       h("span", { style: "font-size:.9rem" }, mida),
     );
-  for (const [k, v] of RIDA) {
-    if (v === "—") continue;
-    wrap.appendChild(row(k, v));
-  }
+  for (const [k, v] of RIDA) wrap.appendChild(row(k, v));
   wrap.appendChild(
     h(
       "div",

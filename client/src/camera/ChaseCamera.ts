@@ -6,6 +6,8 @@ import type { BoatPhysics } from "../sim/BoatPhysics";
 
 const BASE_FOV = 60;
 const MAX_FOV = 73;
+/** Boosti lisa-FOV tipphetkel — kiirustunne ilma tippkiirust muutmata */
+const BOOST_FOV = 7;
 
 /**
  * Jälituskaamera: silutud positsioon paadi taga, suund = kursi ja
@@ -21,6 +23,8 @@ export class ChaseCamera {
   private pos = new THREE.Vector3(0, 4, -9);
   private lookTarget = new THREE.Vector3();
   private shakeT = 0;
+  /** Boosti FOV-lisa silutud kuju [0..1] */
+  private boostKick = 0;
 
   constructor(private camera: THREE.PerspectiveCamera) {}
 
@@ -68,8 +72,11 @@ export class ChaseCamera {
       boat.pos.z + Math.cos(boat.yaw) * lookAhead,
     );
 
-    // FOV-kick
-    const targetFov = BASE_FOV + (MAX_FOV - BASE_FOV) * speedRatio * speedRatio;
+    // FOV-kick. Boost kaks korda kiirema silumisega: hoog peab tunduma
+    // hetkelisena, kiiruse enda kasv aga sujuvana.
+    this.boostKick = damp(this.boostKick, boat.boosting ? 1 : 0, boat.boosting ? 7 : 3, dt);
+    const targetFov =
+      BASE_FOV + (MAX_FOV - BASE_FOV) * speedRatio * speedRatio + BOOST_FOV * this.boostKick;
     this.fov = damp(this.fov, targetFov, 3, dt);
     this.camera.fov = this.fov;
     this.camera.updateProjectionMatrix();

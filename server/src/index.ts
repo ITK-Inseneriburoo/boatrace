@@ -1,11 +1,38 @@
 import http from "node:http";
 import express from "express";
+import compression from "compression";
 import { WebSocketServer, type WebSocket } from "ws";
 import { config } from "./config";
 import { ConnectionHandler } from "./ConnectionHandler";
 
 const app = express();
-app.use(express.static(config.staticDir));
+
+// Ees ei ole reverse-proxyt (vt ecosystem.config.cjs), seega gzip peab tulema
+// siit. JS-bundle 980 kB → ~290 kB; HDR-failid ~35% väiksemad. Juba pakitud
+// vorminguid (webp, glb, png) compression ise vahele jätta ei oska — filtreeri.
+const PRECOMPRESSED = /\.(webp|png|jpe?g|glb|woff2?|ico)$/i;
+app.use(
+  compression({
+    filter: (req, res) =>
+      !PRECOMPRESSED.test(req.path) && compression.filter(req, res),
+  }),
+);
+
+app.use(
+  express.static(config.staticDir, {
+    // Vite'i /assets/* on sisuräsiga → võib igavesti cache'ida. Ülejäänu
+    // (public/ varad, index.html) käib ETag-iga uuesti valideerimise kaudu.
+    setHeaders: (res, path) => {
+      if (path.includes("/assets/")) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      } else if (path.endsWith(".html") || path.endsWith("sw.js")) {
+        res.setHeader("Cache-Control", "no-cache");
+      } else {
+        res.setHeader("Cache-Control", "public, max-age=86400");
+      }
+    },
+  }),
+);
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 32 * 1024 });

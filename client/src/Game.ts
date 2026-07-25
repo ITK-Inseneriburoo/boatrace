@@ -15,7 +15,7 @@ import { ChaseCamera } from "./camera/ChaseCamera";
 import { SpectatorCamera } from "./camera/SpectatorCamera";
 import { TrackWorld } from "./world/TrackBuilder";
 import { RaceLogic } from "./sim/RaceLogic";
-import { resolveCollisions } from "./sim/Collisions";
+import { resolveCollisions, type CollisionEvent } from "./sim/Collisions";
 import { RemoteBoat } from "./sim/RemoteBoat";
 import { GhostBoat, GhostRecorder, loadGhostData } from "./sim/Ghost";
 import { NetClient } from "./net/NetClient";
@@ -25,6 +25,7 @@ import { TICK_RATE } from "@shared/constants";
 import type { TrackId } from "@shared/types";
 import type { ErrorCode, RoomStateMsg } from "@shared/protocol";
 import { ScreenManager } from "./ui/ScreenManager";
+import { Toast } from "./ui/Toast";
 import { MainMenu, type GraphicsLevel, type MenuChoices } from "./ui/screens/MainMenu";
 import { ResultsScreen, type ResultRow, type ResultsMeta } from "./ui/screens/Results";
 import { LobbyBrowser } from "./ui/screens/LobbyBrowser";
@@ -44,7 +45,7 @@ import { QUALITY_TIERS, lowerLevel, setCurrentTier, type QualityTier } from "./c
 import { setTextureQuality } from "./core/Textures";
 import { setCurrentEnvIntensity, applyEnvIntensityTo } from "./world/env";
 import { PlanarReflection } from "./world/PlanarReflection";
-import { preloadVehicleModels } from "./boats/BoatFactory";
+import { preloadVehicleModel, prefetchOtherVehicleModels } from "./boats/BoatFactory";
 import { preloadWorldAssets } from "./core/Assets";
 import { waitForAssetLoads } from "./core/AssetLoading";
 import { GamepadNavigation } from "./ui/GamepadNavigation";
@@ -80,6 +81,7 @@ export class Game {
   private lobbyScreen = new LobbyBrowser();
   private roomScreen = new RoomScreen();
   private hud = new Hud();
+  private toast = new Toast();
   private touch = new TouchControls(this.input);
 
   private track: TrackWorld;
@@ -87,6 +89,8 @@ export class Game {
   private chaseCam: ChaseCamera;
   private race: RaceLogic | null = null;
   private weather: WeatherPreset = WEATHERS.paike;
+  /** Kas applyWeather on vähemalt korra päriselt jooksnud (algväärtus ei loe) */
+  private weatherApplied = false;
   private _state: GameState = "menu";
   private get state(): GameState {
     return this._state;
@@ -109,6 +113,9 @@ export class Game {
   private gateArrow: THREE.Mesh;
   private boostCooldown = new Map<number, number>();
   private activeRamp: number | null = null;
+  /** Kas eelmine samm oli juba kontaktis (löök vs kraapimine) */
+  private inContact = false;
+  private scrapeAccum = 0;
   private shotReadyAt = 0;
   private shots: WaterShot[] = [];
   private shotGeo = new THREE.SphereGeometry(0.7, 12, 8);
@@ -127,7 +134,8 @@ export class Game {
   private effectiveGraphics: GraphicsLevel = "korge";
   private lowFpsTime = 0;
   private planar: PlanarReflection | null = null;
-  private readonly vehicleAssetsReady: Promise<void>;
+  /** Valitud sõiduki GLB — sõidu start ootab seda, käivitus mitte */
+  private vehicleAssetsReady: Promise<void> = Promise.resolve();
   private worldAssetsReady: Promise<void> = Promise.resolve();
 
   // --- Efektid ---
@@ -148,6 +156,10 @@ export class Game {
   private room: RoomStateMsg | null = null;
   private mpStartsAt = 0;
   private mpStarted = false;
+  /** Serveri sõidu algusaeg (raceStarted) — taasühendusel kulunud aja arvutuseks */
+  private mpRaceStartTime = 0;
+  /** Taasühendusel serverilt saadud progress; rakendub race.start() järel */
+  private mpResume: { lap: number; nextGate: number; lapTimes: number[] } | null = null;
   private sendAccum = 0;
   private standings: string[] = [];
   private mpFinished = false;
@@ -166,9 +178,15 @@ export class Game {
     // Programmiliselt fookustatav, kuid ei lisandu Tab-klahviga navigeerimise järjekorda.
     canvas.tabIndex = -1;
     this.graphicsCompatibility = detectGraphicsCompatibility(this.engine.renderer);
-    // Sõidukimudelid sooja: menüü ajal parsitakse GLB-d ja tekstuurid GPU-le.
-    // Maailma varad soojendab applyGraphics (vajab õiget tekstuuriresolutsiooni)
-    this.vehicleAssetsReady = preloadVehicleModels(this.engine.renderer);
+    // Valitud sõiduki mudel sooja: menüü ajal parsitakse GLB ja tekstuurid
+    // GPU-le. Ülejäänud neli tulevad tühikäigul — varem laaditi käivitusel
+    // kõik viis (4,9 MB), kuigi mängija sõidab ühega.
+    // Maailma varad soojendab applyGraphics (vajab õiget tekstuuriresolutsiooni).
+    this.vehicleAssetsReady = preloadVehicleModel(
+      this.menu.currentVehicle(),
+      this.engine.renderer,
+    );
+    prefetchOtherVehicleModels(this.menu.currentVehicle(), this.engine.renderer);
     this.sky = new SkySystem(this.engine);
     this.engine.scene.add(this.ocean.group);
     this.chaseCam = new ChaseCamera(this.engine.camera);
@@ -195,6 +213,11 @@ export class Game {
     this.gateArrow.visible = false;
     this.engine.scene.add(this.gateArrow);
 
+    // Graafikaaste PEAB olema paigas enne esimest applyWeather'it: see määrab
+    // tekstuuriresolutsiooni, mille järgi valitakse ka HDRI fail. Vastupidises
+    // järjekorras laeti käivitusel 1k ja sõidu stardis uuesti 2k (5,4 MB keset
+    // stardilugemist + nähtav taevahüpe).
+    this.applyGraphics(this.menu.currentGraphics());
     this.applyWeather(WEATHERS[this.menu.currentWeather()] ?? WEATHERS.paike);
 
     // AudioContext vajab kasutaja žesti
@@ -213,13 +236,35 @@ export class Game {
     this.screens.register(this.lobbyScreen);
     this.screens.register(this.roomScreen);
     uiRoot.appendChild(this.hud.el);
+    uiRoot.appendChild(this.toast.el);
     this.hud.el.appendChild(this.touch.el);
+
+    // Menüü oli täiesti hääletu: Sfx.click() oli olemas, aga seda ei kutsunud
+    // keegi. Üks delegeeritud kuular katab kõik nupud, kiibid, värvivalikud ja
+    // sõidukikaardid — ka need, mis alles hiljem DOM-i tekivad.
+    uiRoot.addEventListener("pointerdown", (ev) => {
+      const target = ev.target;
+      if (!(target instanceof Element)) return;
+      // Puutejuhtimise nupud on sõiduseade, mitte menüü
+      if (target.closest(".touch-controls")) return;
+      const hit = target.closest("button, .chip, .swatch, .vehicle-card");
+      if (!hit) return;
+      this.audio.ensure();
+      this.sfx.click(hit.classList.contains("primary") ? "select" : "back");
+    });
 
     this.menu.onSolo = (c) => {
       if (this.touchStartPending) return;
       this.touchStartPending = true;
       void this.touch
         .prepareTilt()
+        // Käivitus ei oota enam varasid, seega tee seda siin: sõidu alguses
+        // peab valitud paadi GLB ja raja tekstuurid olemas olema. Menüüs
+        // veedetud aeg katab selle praktikas alati ära (cache-tabamus).
+        // Ainult paadimudel: selle vahetus protseduuriliselt kerelt GLB-le on
+        // silmatorkav. Maastikutekstuurid tulevad progressiivselt (vertex-värvid
+        // enne) ega tohi starti kinni hoida.
+        .then(() => preloadVehicleModel(c.vehicle, this.engine.renderer))
         .then(() => this.startSolo(c))
         .finally(() => (this.touchStartPending = false));
     };
@@ -234,8 +279,10 @@ export class Game {
     this.menu.onWeather = (id) => {
       if (this.state === "menu") this.applyWeather(WEATHERS[id]);
     };
+    this.menu.onVehicle = (id) => {
+      this.vehicleAssetsReady = preloadVehicleModel(id, this.engine.renderer);
+    };
     this.menu.enableMultiplayer();
-    this.applyGraphics(this.menu.currentGraphics());
     this.results.onRestart = () => {
       if (this.choices) this.startSolo(this.choices);
     };
@@ -292,12 +339,11 @@ export class Game {
    * tekstuurid GPU-le, kompileeri stseeni shaderid ja soojenda post-pipeline.
    */
   async start(): Promise<void> {
-    await Promise.all([
-      this.vehicleAssetsReady,
-      this.worldAssetsReady,
-      this.ocean.ready,
-      this.sky.whenReady(),
-    ]);
+    // Ainult see, milleta menüü taust oleks vale: ookean ja kriitilised
+    // tekstuurid. Sõidukimudelid (~4,9 MB), maailma GLB-d ja HDRI on
+    // progressiivsed täiendused — nad voogavad sisse menüü ajal ja igal ühel
+    // on juba protseduuriline vaste. Varem ootas kate neid kõiki ära.
+    await this.ocean.ready;
     await waitForAssetLoads();
 
     // Assetide paigaldavad jätkud saavad stseeni enne kompileerimist lõpuni muuta.
@@ -341,12 +387,19 @@ export class Game {
       0,
     );
     this.hud.attachTrack(this.track);
-    // Kiiluvee-RT katab kogu raja ala (v-telg peegeldatud — vt WakeSystem)
+    // Kiiluvee-RT katab kogu raja ala (v-telg peegeldatud — vt WakeSystem).
+    // 2048² RGBA ≈ 16 MB VRAM — vana PEAB vabastama, muidu kuhjub iga
+    // rajavahetusega.
+    this.wake?.dispose();
     this.wake = new WakeSystem(size);
     this.ocean.setWakeTexture(this.wake.texture, -size / 2, size / 2, size, -size);
   }
 
   private applyWeather(w: WeatherPreset): void {
+    // captureSky() on sünkroonne 6-tahuline kuubirender + PMREM. Sõidu start
+    // kutsus seda seni tingimusteta, ka siis kui menüüs oli juba sama ilm.
+    if (this.weatherApplied && this.weather === w) return;
+    this.weatherApplied = true;
     this.weather = w;
     this.sky.applyPreset(w);
     this.ocean.applyWeather(w);
@@ -358,6 +411,21 @@ export class Game {
     // võtavad sama väärtuse buildBoatModel'is
     setCurrentEnvIntensity(w.envMapIntensity);
     applyEnvIntensityTo(this.engine.scene);
+    this.engine.pipeline.setGrade(w.grade);
+  }
+
+  /**
+   * Maastiku- ja sadamatekstuurid ning propide GLB-d on ~20 MB. Käivitusel
+   * antakse need tühikäigule, et nad ei võistleks esimese kaadri ja ookeani
+   * tekstuuridega. Kõik kasutuskohad taluvad puudumist (protseduuriline vaste).
+   */
+  private scheduleWorldAssetWarmup(): void {
+    const run = (): void => {
+      this.worldAssetsReady = preloadWorldAssets(this.engine.renderer);
+    };
+    const idle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
+    if (idle) idle(run, { timeout: 2500 });
+    else window.setTimeout(run, 1200);
   }
 
   private applyGraphics(level: GraphicsLevel, userChoice = true): void {
@@ -380,10 +448,17 @@ export class Game {
       tier.anisotropy,
       this.engine.renderer.capabilities.getMaxAnisotropy(),
     );
-    // Soojenda maailma varad valitud resolutsioonis (cache'itud, idempotentne)
-    this.worldAssetsReady = preloadWorldAssets(this.engine.renderer);
+    // Soojenda maailma varad valitud resolutsioonis (cache'itud, idempotentne).
+    // Automaatsel langetusel EI tee seda: see jookseb keset sõitu, kui mäng on
+    // juba hädas, ja tooks alla terve madalama resolutsiooniga tekstuurikomplekti,
+    // kuigi kõrgema omad on juba mälus ja töötavad.
+    if (userChoice) this.scheduleWorldAssetWarmup();
     this.track?.terrain.setDetailNormals(tier.terrainNormals);
     this.track?.setSceneryDetail(tier.particleScale);
+    // particleScale lubas kommentaaris "vihm, pritsmed", aga jõudis seni ainult
+    // maastikudetailini — vihm ja pritsmed olid madalal ja ultral identsed.
+    this.effects.setDetail(tier.particleScale);
+    this.rain.setDetail(tier.particleScale);
     this.ocean.applyTier({ foamTex: tier.ocean.foamTex, shoreAlpha: tier.ocean.shoreAlpha });
 
     // Planar-peegeldus (korge/ultra)
@@ -423,6 +498,7 @@ export class Game {
   setTrack(id: TrackId): void {
     if (this.track.def.id === id) return;
     this.engine.scene.remove(this.track.group);
+    this.track.dispose();
     this.track = new TrackWorld(getTrack(id));
     this.track.setWeather(this.weather.id);
     this.track.setSceneryDetail(QUALITY_TIERS[this.effectiveGraphics].particleScale);
@@ -451,13 +527,14 @@ export class Game {
     this.hud.setGhostDelta(null, this.ghostBestMs);
     if (ghostData) {
       this.ghostBoat = new GhostBoat(ghostData);
+      this.ghostBoat.buildProgressIndex((x, z) => this.track.nearestProgress(x, z));
       this.engine.scene.add(this.ghostBoat.mesh);
     }
     this.ghostRecorder = new GhostRecorder(c.track, c.weather, c.vehicle);
 
     this.race = new RaceLogic(this.track, c.laps);
     this.race.onGate = () => this.sfx.chime();
-    this.race.onMissGate = () => this.hud.flashCenter(t("hud.varavMoodas"), 0.8);
+    this.race.onMissGate = () => this.hud.flashCenter(t("hud.varavMoodas"), 0.8, 1);
     this.race.onLap = (_lap, ms) => {
       const previousBest = this.ghostBestMs;
       const record = this.ghostRecorder?.finishLap(ms) ?? false;
@@ -472,10 +549,11 @@ export class Game {
           ? `${(ms / 1000).toFixed(1)}s · ${t("hud.rekord")}${delta}`
           : `${(ms / 1000).toFixed(1)}s${delta}`,
         record ? 2.2 : 1.6,
+        record ? 3 : 2,
       );
     };
     this.race.onFinish = () => {
-      this.hud.flashCenter(t("hud.finis"), 2.5);
+      this.hud.flashCenter(t("hud.finis"), 2.5, 3);
       this.finishTimer = 2.6;
     };
 
@@ -500,11 +578,11 @@ export class Game {
     this.pendingJoinRoomId = this.roomIdFromHash();
     this.state = "lobby";
     this.screens.show(this.lobbyScreen);
-    this.lobbyScreen.setConnectionStatus(false);
+    this.lobbyScreen.setConnectionStatus("connecting");
 
     if (this.net) {
       // Juba ühendatud (tagasi menüüst)
-      this.lobbyScreen.setConnectionStatus(this.net.connected);
+      this.lobbyScreen.setConnectionStatus(this.net.connected ? "connected" : "connecting");
       if (this.pendingJoinRoomId) this.joinPendingRoom();
       else this.net.send({ type: "listRooms" });
       return;
@@ -512,8 +590,14 @@ export class Game {
 
     const net = new NetClient();
     this.net = net;
+    let everConnected = false;
     net.onConnectionChange = (ok) => {
-      this.lobbyScreen.setConnectionStatus(ok);
+      if (ok) everConnected = true;
+      // Enne esimest õnnestunud ühendust on "ei ole ühendatud" alles ühendumine,
+      // mitte katkestus.
+      this.lobbyScreen.setConnectionStatus(
+        ok ? "connected" : everConnected ? "lost" : "connecting",
+      );
       if (ok && net.playerId) this.roomScreen.setMyId(net.playerId);
       if (ok && this.pendingJoinRoomId) this.joinPendingRoom();
     };
@@ -545,9 +629,12 @@ export class Game {
     net.on("chat", (m) => this.roomScreen.addChat(m.name, m.text));
     net.on("error", (m) => this.showNetError(m.code, m.message));
 
-    net.on("countdown", (m) => this.startMpCountdown(m.startsAt, m.config, m.spawns));
-    net.on("raceStarted", () => {
+    net.on("countdown", (m) =>
+      this.startMpCountdown(m.startsAt, m.config, m.spawns, m.resume),
+    );
+    net.on("raceStarted", (m) => {
       this.mpStarted = true;
+      this.mpRaceStartTime = m.startTime;
     });
     net.on("peer", (m) => {
       const rb = this.remoteBoats.get(m.id);
@@ -557,13 +644,13 @@ export class Game {
     net.on("standings", (m) => (this.standings = m.order));
     net.on("lap", (m) => {
       if (m.playerId === net.playerId) {
-        this.hud.flashCenter(`${(m.lapMs / 1000).toFixed(1)}s`, 1.6);
+        this.hud.flashCenter(`${(m.lapMs / 1000).toFixed(1)}s`, 1.6, 2);
       }
     });
     net.on("finished", (m) => {
       if (m.playerId === net.playerId) {
         this.mpFinished = true;
-        this.hud.flashCenter(`${t("hud.finis")} ${m.position}.`, 3);
+        this.hud.flashCenter(`${t("hud.finis")} ${m.position}.`, 3, 3);
       }
     });
     net.on("results", (m) => {
@@ -606,9 +693,9 @@ export class Game {
 
   private showNetError(code: ErrorCode, fallback: string): void {
     const msg = t(`viga.${code}` as TKey) || fallback;
-    if (this.state === "lobby") this.lobbyScreen.showNotice(msg);
-    else if (this.state === "room") this.roomScreen.showNotice(msg);
-    else this.hud.flashCenter(msg, 2.4);
+    // Varem sõltus see olekust: lobis/toas jäi teade igaveseks paneelile ja
+    // mujal läks HUD-i, mis on menüüs peidetud — seega nähtamatuks.
+    this.toast.show(msg, "error");
     console.warn("Server:", code, fallback);
   }
 
@@ -616,10 +703,15 @@ export class Game {
     startsAt: number,
     config: { trackId: TrackId; weatherId: string; laps: number },
     spawns: Record<string, number>,
+    resume?: { lap: number; nextGate: number; lapTimes: number[] },
   ): void {
     if (!this.net || !this.room) return;
     this.setTrack(config.trackId);
-    this.applyWeather(WEATHERS[config.weatherId as keyof typeof WEATHERS]);
+    // Tundmatu ilma-id serverilt ei tohi applyWeather'i sisse jõuda (w.id
+    // dereference); mujal on sama valve juba olemas.
+    this.applyWeather(
+      WEATHERS[config.weatherId as keyof typeof WEATHERS] ?? WEATHERS.paike,
+    );
 
     const me = this.room.players.find((p) => p.id === this.net!.playerId);
     this.spectating = me?.spectator ?? !(this.net.playerId! in spawns);
@@ -643,7 +735,7 @@ export class Game {
         this.net?.send({ type: "gate", gate });
         this.sfx.chime();
       };
-      this.race.onMissGate = () => this.hud.flashCenter(t("hud.varavMoodas"), 0.8);
+      this.race.onMissGate = () => this.hud.flashCenter(t("hud.varavMoodas"), 0.8, 1);
     }
 
     // Kaugpaadid stardikohtadele — ainult võistlejad (spawns-i liikmed)
@@ -664,6 +756,7 @@ export class Game {
 
     this.mpStartsAt = startsAt;
     this.mpStarted = false;
+    this.mpResume = this.spectating ? null : (resume ?? null);
     this.mpFinished = false;
     this.standings = [];
     this.sendAccum = 0;
@@ -729,6 +822,7 @@ export class Game {
     this.boat.physics.onLanding = (impact) => {
       this.chaseCam.addTrauma(Math.min(impact * 0.06, 0.5));
       this.sfx.splash(impact * 0.12);
+      this.input.rumble(Math.min(impact * 0.05, 1), 180);
       if (this.boat) {
         this.effects.burst(
           this.boat.physics.pos.x,
@@ -800,7 +894,7 @@ export class Game {
       const crossV = prevV + (v - prevV) * alpha;
       if (Math.abs(crossV) <= ramp.width / 2 + 0.25 && forwardSpeed > 2) {
         physics.refillBoost();
-        this.hud.flashCenter(t("hud.boostTais"), 1.2);
+        this.hud.flashCenter(t("hud.boostTais"), 1.2, 0);
         this.sfx.chime();
       }
       this.activeRamp = null;
@@ -915,7 +1009,7 @@ export class Game {
   private respawn(): void {
     if (!this.boat || !this.race) return;
     this.ghostRecorder?.markDirty();
-    if (this.mode === "solo") this.hud.flashCenter(t("hud.puhasRingRikutud"), 0.9);
+    if (this.mode === "solo") this.hud.flashCenter(t("hud.puhasRingRikutud"), 0.9, 2);
     const g = this.race.lastGate;
     this.boat.physics.reset(g.center.x, g.center.z, Math.atan2(g.dirX, g.dirZ));
     this.activeRamp = null;
@@ -957,7 +1051,7 @@ export class Game {
       const n = Math.ceil(remaining);
       if (n !== this.lastCountShown && n >= 1 && n <= 3) {
         this.lastCountShown = n;
-        this.hud.flashCenter(String(n), 0.9);
+        this.hud.flashCenter(String(n), 0.9, 3);
         this.sfx.countBlip();
       }
       this.boat?.update({ throttle: 0, steer: 0, slide: false }, this.weather.waves, this.engine.simTime, dt);
@@ -965,9 +1059,23 @@ export class Game {
       if (canStart) {
         this.state = "racing";
         this.race?.start();
-        this.ghostRecorder?.startLap();
-        this.hud.flashCenter(t("hud.start"), 1);
-        this.sfx.countBlip(true);
+        // Taasühendus keset sõitu: start() nullis loenduri, aga server hoiab
+        // endist progressi — võta see üle, muidu ei loeta enam ühtegi väravat.
+        if (this.race && this.mpResume) {
+          const now = this.net?.serverNow() ?? this.mpRaceStartTime;
+          this.race.resumeFrom(
+            this.mpResume.lap,
+            this.mpResume.nextGate,
+            this.mpResume.lapTimes,
+            (now - this.mpRaceStartTime) / 1000,
+          );
+          this.mpResume = null;
+          this.hud.flashCenter(t("hud.jatkub"), 1.2, 3);
+        } else {
+          this.ghostRecorder?.startLap();
+          this.hud.flashCenter(t("hud.start"), 1, 3);
+          this.sfx.countBlip(true);
+        }
       }
       return;
     }
@@ -1011,10 +1119,7 @@ export class Game {
       this.boat.update(inp, this.weather.waves, this.engine.simTime, dt);
       this.checkRampReward(prevX, prevZ);
       const hit = resolveCollisions(this.boat.physics, this.track.colliders, this.track.terrain);
-      if (hit && !hit.soft) {
-        this.chaseCam.addTrauma(Math.min(hit.impact * 0.05, 0.6));
-        this.sfx.thunk(hit.impact * 0.12);
-      }
+      this.handleCollisionFeedback(hit, dt);
       this.checkBoosts();
 
       // Paat-paadi vastu: pehme ringtõrjumine ainult oma paadile
@@ -1113,6 +1218,9 @@ export class Game {
       this.boat.applyVisual(frozen ? 1 : alpha);
       this.chaseCam.update(this.boat.physics, this.weather.waves, time, frameDt);
       this.sky.followTarget(this.boat.physics.pos);
+      // Löök tõmbab vinjeti kokku ja lisab servadesse aberratsiooni.
+      // Ruut hoiab väiksed põrutused märkamatuna ja suured selgelt tunda.
+      this.engine.pipeline.setPunch(this.chaseCam.trauma * this.chaseCam.trauma);
     }
 
     // Kaugpaadid
@@ -1137,6 +1245,9 @@ export class Game {
         this.state === "countdown" ? 0 : Math.abs(this.input.throttle),
         clamp(p.speed / p.stats.topSpeed, 0, 1),
         p.airborne,
+        undefined,
+        1,
+        p.boosting,
       );
     }
     if (this.state === "racing" || this.state === "countdown") {
@@ -1218,7 +1329,7 @@ export class Game {
         this.wake?.stamp(rb.x, rb.z, rb.yaw, clamp(rb.speed / stats.topSpeed, 0, 1));
       }
     }
-    this.wake?.render(this.engine.renderer);
+    this.wake?.render(this.engine.renderer, frameDt);
     this.rain.update(time, this.engine.camera.position);
 
     this.ocean.update(time, this.engine.camera.position);
@@ -1235,6 +1346,45 @@ export class Game {
       this.updateHud(frameDt);
     }
 
+  }
+
+  /**
+   * Kokkupõrke tagasiside. Varem käivitus `thunk` + trauma IGAL
+   * simulatsioonisammul, kui impact > 0.5 — vastu seina hõõrudes kõlas see
+   * kuulipildujana. Pehmed poid ei teinud seevastu üldse häält.
+   *
+   * Nüüd on kaks eri sündmust: kontakti algus (löök) ja kestev kontakt
+   * (kraapimine, hõre ja vaikne).
+   */
+  private handleCollisionFeedback(hit: CollisionEvent | null, dt: number): void {
+    if (!hit || !this.boat) {
+      this.inContact = false;
+      this.scrapeAccum = 0;
+      return;
+    }
+    // Pehme poi annab müksu, mitte lööki
+    const power = hit.soft ? hit.impact * 0.45 : hit.impact;
+
+    if (!this.inContact) {
+      const p = this.boat.physics;
+      this.chaseCam.addTrauma(Math.min(power * 0.05, 0.6));
+      this.sfx.thunk(power * 0.12);
+      this.input.rumble(Math.min(power * 0.05, 1), hit.soft ? 70 : 150);
+      this.effects.burst(
+        p.pos.x,
+        p.pos.z,
+        Math.min(power * 0.05, 0.6),
+        this.weather.waves,
+        this.engine.simTime,
+      );
+    } else {
+      this.scrapeAccum += dt;
+      if (this.scrapeAccum >= 0.2) {
+        this.scrapeAccum = 0;
+        this.sfx.thunk(power * 0.03);
+      }
+    }
+    this.inContact = true;
   }
 
   private checkBoosts(): void {
@@ -1254,8 +1404,9 @@ export class Game {
       p.speed = Math.hypot(p.vel.x, p.vel.z);
       this.boostCooldown.set(b.index, now + 1.25);
       this.chaseCam.addTrauma(0.18);
+      this.input.rumble(0.45, 200);
       this.sfx.chime();
-      this.hud.flashCenter(t("hud.boost"), 0.55);
+      this.hud.flashCenter(t("hud.boost"), 0.55, 0);
       this.effects.burst(p.pos.x, p.pos.z, 0.45, this.weather.waves, now);
       break;
     }
@@ -1322,9 +1473,10 @@ export class Game {
           p.vel.z += shot.dirZ * 6.5;
           p.speed = Math.hypot(p.vel.x, p.vel.z);
           this.chaseCam.addTrauma(0.28);
+          this.input.rumble(0.6, 220);
           this.sfx.splash(0.55);
           this.effects.burst(p.pos.x, p.pos.z, 0.55, this.weather.waves, this.engine.simTime);
-          this.hud.flashCenter(t("hud.tabamus"), 0.75);
+          this.hud.flashCenter(t("hud.tabamus"), 0.75, 0);
           remove = true;
         }
       }
@@ -1348,7 +1500,7 @@ export class Game {
       const playersById = new Map((this.room?.players ?? []).map((p) => [p.id, p]));
       const rows: SpectatorRow[] = [];
       for (const rb of this.remoteBoats.values()) {
-        dots.push({ x: rb.x, z: rb.z, yaw: rb.yaw, color: "#ffb3ba", me: false });
+        dots.push({ x: rb.x, z: rb.z, yaw: rb.yaw, color: hexColor(rb.color), me: false });
         const idx = this.standings.indexOf(rb.playerId);
         rows.push({
           name: playersById.get(rb.playerId)?.name ?? rb.playerId,
@@ -1378,17 +1530,23 @@ export class Game {
     );
     if (this.mode === "solo" && this.ghostBestMs !== null && !r.finished) {
       const progress = this.track.nearestProgress(b.physics.pos.x, b.physics.pos.z);
-      const lapElapsedMs = (r.raceTime - r.lapStartTime) * 1000;
-      const deltaMs =
-        progress > 0.04 ? lapElapsedMs - this.ghostBestMs * progress : null;
-      this.hud.setGhostDelta(deltaMs, this.ghostBestMs);
+      const lapElapsedS = r.raceTime - r.lapStartTime;
+      const ghostS = this.ghostBoat?.timeAtProgress(progress) ?? null;
+      // Vahetult pärast stardijoone ületamist annab nearestProgress veel
+      // eelmise ringi lõpu (~0.99), samal ajal kui lapElapsed on ~0 —
+      // ilma ajavalveta vilksatas seal hiiglaslik vale eelis.
+      const valid =
+        ghostS !== null && lapElapsedS > 1.5 && progress > 0.04 && progress < 0.995;
+      this.hud.setGhostDelta(valid ? (lapElapsedS - ghostS) * 1000 : null, this.ghostBestMs);
     } else {
       this.hud.setGhostDelta(null, null);
     }
 
     if (this.mode === "mp" && this.net) {
       const idx = this.standings.indexOf(this.net.playerId ?? "");
-      const total = this.room?.players.length ?? 1;
+      // Ainult võistlejad: standings ei sisalda vaatlejaid, seega
+      // room.players.length andis "2./6." neljas paadis + kahe vaatajaga toas.
+      const total = this.room?.players.filter((p) => !p.spectator).length || 1;
       this.hud.setPosition(idx >= 0 ? idx + 1 : null, total);
     } else {
       this.hud.setPosition(null, 1);
@@ -1396,11 +1554,25 @@ export class Game {
     this.hud.setWrongWay(r.wrongWay);
 
     const dots: MinimapDot[] = [
-      { x: b.physics.pos.x, z: b.physics.pos.z, yaw: b.physics.yaw, color: "#2ec4b6", me: true },
+      {
+        x: b.physics.pos.x,
+        z: b.physics.pos.z,
+        yaw: b.physics.yaw,
+        color: hexColor(this.choices?.color ?? 0x2ec4b6),
+        me: true,
+      },
     ];
     for (const rb of this.remoteBoats.values()) {
-      dots.push({ x: rb.x, z: rb.z, yaw: rb.yaw, color: "#ffb3ba", me: false });
+      dots.push({ x: rb.x, z: rb.z, yaw: rb.yaw, color: hexColor(rb.color), me: false });
     }
     this.hud.update(frameDt, dots);
   }
+}
+
+/**
+ * Minikaardi punktivärv. Varem olid kõik kaugpaadid ühte roosat ja oma paat
+ * alati türkiis, kuigi mängija värv on protokollis olemas.
+ */
+function hexColor(c: number): string {
+  return `#${c.toString(16).padStart(6, "0")}`;
 }

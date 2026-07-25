@@ -293,6 +293,28 @@ export class TrackWorld {
     this.scenery.setDetailScale(scale);
   }
 
+  /**
+   * Vabasta GPU-ressursid rajavahetusel. Tekstuure EI vabastata: PBR-setid ja
+   * GLB-mudelid tulevad jagatud cache'ist (Textures.ts / Assets.ts) ja järgmine
+   * rada kasutab neid edasi. Geomeetria ja materjalid on rajaspetsiifilised.
+   */
+  dispose(): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      geometries.add(o.geometry);
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (m) materials.add(m);
+      }
+    });
+    for (const g of geometries) g.dispose();
+    for (const m of materials) m.dispose();
+    // Maastiku sügavuskaart on selle raja oma (Float32 DataTexture)
+    this.terrain.depthTexture.dispose();
+    this.group.clear();
+  }
+
   /** Rambipind füüsika overrideks */
   surfaceOverride = (x: number, z: number): number => {
     let best = -Infinity;

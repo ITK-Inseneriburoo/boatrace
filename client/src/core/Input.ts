@@ -189,6 +189,39 @@ export class Input {
     return this.gamepadJustActivated;
   }
 
+  /**
+   * Puutetagasiside löökidele, maandumistele ja boostidele. Mängu kokkupõrke-
+   * ja maandumiskood arvutab tugevuse niikuinii — siin see ainult marsruuditakse
+   * puldi mootoritesse ja telefoni vibrasse.
+   *
+   * @param strength 0..1
+   */
+  rumble(strength: number, durationMs = 120): void {
+    const s = Math.min(Math.max(strength, 0), 1);
+    if (s <= 0.02) return;
+
+    const pad = this.firstGamepad();
+    // vibrationActuator puudub Safaris ja osal Linuxi draiveritel — vaikne no-op
+    const actuator = pad?.vibrationActuator;
+    if (actuator?.playEffect) {
+      void actuator
+        .playEffect("dual-rumble", {
+          duration: durationMs,
+          strongMagnitude: s,
+          weakMagnitude: Math.min(1, s * 0.7 + 0.15),
+        })
+        .catch(() => {
+          /* mõni pult keeldub — pole kriitiline */
+        });
+      return;
+    }
+
+    // Puuteseade: üksainus vibratsioon. iOS ei toeta, seal on see no-op.
+    if (typeof navigator.vibrate === "function") {
+      navigator.vibrate(Math.round(20 + s * durationMs));
+    }
+  }
+
   get throttle(): number {
     let t = 0;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) t += 1;

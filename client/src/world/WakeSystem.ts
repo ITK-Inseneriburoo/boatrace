@@ -5,6 +5,9 @@ import * as THREE from "three";
  * kohta. Iga paat templib ahtrisse heledaid laike; kaader haaval hääbub
  * poolläbipaistva musta quadiga. Ookeanishader loeb sealt vahuintensiivsust.
  */
+/** Hääbumise ajakonstant (s): jälg langeb ~5%-ni umbes 8 sekundiga */
+const FADE_TAU = 2.4;
+
 export class WakeSystem {
   readonly texture: THREE.Texture;
   readonly worldMin: number;
@@ -37,14 +40,14 @@ export class WakeSystem {
     this.camera.up.set(0, 0, -1);
     this.camera.lookAt(0, 0, 0);
 
-    // Hääbumiskiht
+    // Hääbumiskiht. Läbipaistmatus arvutatakse kaadri kestusest (vt render),
+    // muidu elaks jälg 120 Hz ekraanil poole lühemalt kui 60 Hz omal.
     this.fadeQuad = new THREE.Mesh(
       new THREE.PlaneGeometry(worldSize, worldSize),
       new THREE.MeshBasicMaterial({
         color: 0x000000,
         transparent: true,
-        // ~8s nähtav jälg 60fps juures
-        opacity: 0.007,
+        opacity: 0,
         depthTest: false,
       }),
     );
@@ -95,7 +98,12 @@ export class WakeSystem {
   }
 
   /** Renderda jälje uuendus (kutsu pärast kõiki stamp() kutseid) */
-  render(renderer: THREE.WebGLRenderer): void {
+  render(renderer: THREE.WebGLRenderer, dt: number): void {
+    // Eksponentsiaalne hääbumine ajas, mitte kaadrites: jälje eluiga jääb
+    // samaks 30, 60 ja 144 Hz juures.
+    const fade = this.fadeQuad.material as THREE.MeshBasicMaterial;
+    fade.opacity = 1 - Math.exp(-Math.min(dt, 0.25) / FADE_TAU);
+
     const prev = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
     renderer.autoClear = false;
@@ -103,6 +111,18 @@ export class WakeSystem {
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(prev);
     renderer.autoClear = prevAutoClear;
+  }
+
+  /** Vabasta RT ja abigeomeetria (rajavahetus loob uue süsteemi) */
+  dispose(): void {
+    this.rt.dispose();
+    this.fadeQuad.geometry.dispose();
+    (this.fadeQuad.material as THREE.Material).dispose();
+    // Kõik templid jagavad üht geomeetriat ja materjali
+    this.stamps[0]?.geometry.dispose();
+    this.stampMat.map?.dispose();
+    this.stampMat.dispose();
+    this.stamps.length = 0;
   }
 
   clear(renderer: THREE.WebGLRenderer): void {

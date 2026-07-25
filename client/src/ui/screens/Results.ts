@@ -36,7 +36,7 @@ export class ResultsScreen implements Screen {
   constructor() {
     this.summaryWrap = h("div", { class: "result-summary" });
     this.tableWrap = h("div", {});
-    this.lapsWrap = h("div", { style: "color:var(--text-dim);font-size:0.9rem;white-space:pre-line" });
+    this.lapsWrap = h("div", { class: "laps-list" });
     const restart = h("button", { class: "primary" }, t("tulemused.uuesti"));
     restart.onclick = () => this.onRestart();
     this.variantBtn = h("button", {}, t("tulemused.jargmineIlm")) as HTMLButtonElement;
@@ -76,17 +76,20 @@ export class ResultsScreen implements Screen {
         h("th", {}, t("tulemused.parimRing")),
       ),
     );
-    for (const r of rows) {
+    // Ridade astmeline ilmumine: tulemus loeb end ise ette, mitte ei kuku
+    // korraga ekraanile. Medalivärv esimesele kolmele.
+    rows.forEach((r, i) => {
+      const medal = r.dnf || r.position === null ? "" : ` medal-${Math.min(r.position, 4)}`;
       const tr = h(
         "tr",
-        { class: r.me ? "me" : "" },
+        { class: `result-row${r.me ? " me" : ""}${medal}`, style: `--row-delay:${i * 70}ms` },
         h("td", {}, r.dnf ? t("tulemused.dnf") : r.position !== null ? `${r.position}.` : "–"),
         h("td", {}, r.name),
         h("td", {}, r.totalMs !== null ? formatMs(r.totalMs) : "–"),
         h("td", {}, formatMs(r.bestLapMs)),
       );
       table.appendChild(tr);
-    }
+    });
     this.tableWrap.replaceChildren(table);
     this.variantBtn.style.display = meta?.variantLabel ? "" : "none";
     if (meta?.variantLabel) this.variantBtn.textContent = meta.variantLabel;
@@ -109,12 +112,23 @@ export class ResultsScreen implements Screen {
       this.summaryWrap.replaceChildren();
     }
 
+    // Ringiajad olid varem üks pre-line tekstiplokk; nüüd rida-realt, parim
+    // ring esile tõstetud
     if (lapTimes?.length) {
-      this.lapsWrap.textContent =
-        `${t("tulemused.ringid")}:\n` +
-        lapTimes.map((ms, i) => `${i + 1}. ring — ${formatMs(ms)}`).join("\n");
+      const best = Math.min(...lapTimes);
+      this.lapsWrap.replaceChildren(
+        h("div", { class: "laps-title" }, t("tulemused.ringid")),
+        ...lapTimes.map((ms, i) =>
+          h(
+            "div",
+            { class: `lap-row${ms === best ? " best" : ""}`, style: `--row-delay:${i * 60}ms` },
+            h("span", {}, `${i + 1}.`),
+            h("span", {}, formatMs(ms)),
+          ),
+        ),
+      );
     } else {
-      this.lapsWrap.textContent = "";
+      this.lapsWrap.replaceChildren();
     }
   }
 

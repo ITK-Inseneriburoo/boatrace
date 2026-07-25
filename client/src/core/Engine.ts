@@ -31,6 +31,9 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
+      // Composer'iga renderdatakse oma multisample-RT-sse ja canvas'e enda
+      // MSAA-puhver jääks kasutuseta. Madal aste (composer väljas) vajab seda
+      // siiski, seega hoiame lipu sees — canvas luuakse enne, kui aste on teada.
       antialias: true,
       powerPreference: "high-performance",
     });

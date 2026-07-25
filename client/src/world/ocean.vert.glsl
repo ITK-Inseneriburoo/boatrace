@@ -11,6 +11,8 @@ varying vec3 vNormal;
 varying float vCrest;
 
 #include <fog_pars_vertex>
+#include <common>
+#include <shadowmap_pars_vertex>
 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -44,6 +46,14 @@ void main() {
   vNormal = normalize(vec3(-gx, 1.0 - gy, -gz));
   // "Jacobian"-laadne harjategur: suur seal, kus lained kokku pressivad
   vCrest = clamp(gy * 1.4, 0.0, 1.5);
+
+  // Varjukoordinaat käsitsi: standardne <shadowmap_vertex> eeldab muutujaid
+  // `worldPosition`/`transformedNormal`, mida siin pole — vee tipp nihkub
+  // Gerstneri võrrandiga ja õige maailmapunkt on `displaced`.
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    vDirectionalShadowCoord[0] = directionalShadowMatrix[0] *
+      vec4(displaced + vNormal * directionalLightShadows[0].shadowNormalBias, 1.0);
+  #endif
 
   vec4 mvPosition = viewMatrix * vec4(displaced, 1.0);
   gl_Position = projectionMatrix * mvPosition;

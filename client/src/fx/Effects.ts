@@ -28,6 +28,11 @@ export class Effects {
     this.group.add(this.spray.points);
   }
 
+  /** Graafikaastme partiklikordaja (QualityTier.particleScale) */
+  setDetail(scale: number): void {
+    this.spray.setDetail(scale);
+  }
+
   update(time: number): void {
     this.spray.update(time);
   }

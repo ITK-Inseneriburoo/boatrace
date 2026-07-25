@@ -21,10 +21,11 @@ fetch() { # fetch <url> <sihtfail>
 
 # --- HDRI-d (Poly Haven, CC0) ------------------------------------------------
 PH="https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr"
+# Ainult see üks HDRI on kasutuses (WeatherPresets.ts: paike). Varem laaditi
+# alla ka syferfontein ja venice — kumbagi ei viidatud koodist kordagi, aga
+# service worker eelvahemällustas need (2,5 MB).
 fetch "$PH/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr" "$PUB/env/kloofendal_48d_partly_cloudy_puresky_1k.hdr"
 fetch "$PH/2k/kloofendal_48d_partly_cloudy_puresky_2k.hdr" "$PUB/env/kloofendal_48d_partly_cloudy_puresky_2k.hdr"
-fetch "$PH/1k/syferfontein_0d_clear_puresky_1k.hdr"        "$PUB/env/syferfontein_0d_clear_puresky_1k.hdr"
-fetch "$PH/1k/venice_sunset_1k.hdr"                        "$PUB/env/venice_sunset_1k.hdr"
 
 # --- Vee detail-normalmap (three.js repo, MIT) -------------------------------
 if [ ! -s "$PUB/textures/water/waternormals.webp" ]; then

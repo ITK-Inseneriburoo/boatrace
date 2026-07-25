@@ -23,30 +23,54 @@ const VEHICLE_MODELS: Partial<Record<VehicleId, { file: string; rotY: number; dr
   sportjett: { file: "jetski-sport", rotY: -Math.PI / 2, draft: 0.1 },
 };
 
-/**
- * Eellaadimine menüü ajal: mudelid parsitakse ja tekstuurid laaditakse GPU-le
- * enne sõidu algust, nii et spawnimisel toimub GLB-vahetus samas kaadris ja
- * mängija ei näe protseduurilist vahevarianti.
- */
-export async function preloadVehicleModels(renderer?: THREE.WebGLRenderer): Promise<void> {
-  const tasks: Promise<void>[] = [];
-  for (const cfg of Object.values(VEHICLE_MODELS)) {
-    tasks.push(loadModel(cfg.file, false).then((m) => {
-      if (!m || !renderer) return;
-      m.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for (const mat of mats) {
-            if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
-            for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap]) {
-              if (t) renderer.initTexture(t);
-            }
+function warmModel(file: string, renderer?: THREE.WebGLRenderer): Promise<void> {
+  return loadModel(file, false).then((m) => {
+    if (!m || !renderer) return;
+    m.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mat of mats) {
+          if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+          for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap]) {
+            if (t) renderer.initTexture(t);
           }
         }
-      });
-    }));
-  }
-  await Promise.all(tasks);
+      }
+    });
+  });
+}
+
+/**
+ * Eellaadimine menüü ajal: mudel parsitakse ja tekstuurid laaditakse GPU-le
+ * enne sõidu algust, nii et spawnimisel toimub GLB-vahetus samas kaadris ja
+ * mängija ei näe protseduurilist vahevarianti.
+ *
+ * Ainult valitud sõiduk on kohustuslik — varem laaditi käivitusel kõik viis
+ * (4,9 MB), kuigi mängija sõidab ühega. Ülejäänud tulevad tühikäigul taustal;
+ * loadModel cache'ib, nii et valiku vahetamine ei too midagi uuesti alla.
+ */
+export function preloadVehicleModel(
+  vehicle: VehicleId,
+  renderer?: THREE.WebGLRenderer,
+): Promise<void> {
+  const cfg = VEHICLE_MODELS[vehicle];
+  return cfg ? warmModel(cfg.file, renderer) : Promise.resolve();
+}
+
+/** Ülejäänud sõidukid tühikäigul — sõidu start ei oota neid kunagi. */
+export function prefetchOtherVehicleModels(
+  exclude: VehicleId,
+  renderer?: THREE.WebGLRenderer,
+): void {
+  const run = (): void => {
+    for (const [id, cfg] of Object.entries(VEHICLE_MODELS)) {
+      if (id !== exclude) void warmModel(cfg.file, renderer);
+    }
+  };
+  // requestIdleCallback puudub Safaris < 17 — seal piisab lihtsast viivitusest
+  const idle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
+  if (idle) idle(run, { timeout: 8000 });
+  else window.setTimeout(run, 3000);
 }
 
 /** Kere põhivärvid sõidukite kaupa */
@@ -223,6 +247,9 @@ export function buildBoatModel(id: VehicleId, accentColor: number): THREE.Group 
   group.traverse((o) => {
     if (o instanceof THREE.Mesh) {
       o.castShadow = true;
+      // Ilma selleta ei varjuta pealisehitus oma tekki ja kraana või kalju alla
+      // sõites jääb paat täisvalgusesse.
+      o.receiveShadow = true;
     }
   });
   applyEnvIntensityTo(group);

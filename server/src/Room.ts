@@ -140,9 +140,11 @@ export class Room {
     return this.players.filter((p) => !p.spectator);
   }
 
-  startRace(by: Player): "ok" | "not_host" | "not_ready" {
+  startRace(by: Player): "ok" | "not_host" | "not_ready" | "not_lobby" {
     if (by.id !== this.hostId) return "not_host";
-    if (this.phase !== "lobby") return "not_host";
+    // Varem tagastati siin "not_host" ja tegelik host nägi teadet
+    // "Ainult host saab startida".
+    if (this.phase !== "lobby") return "not_lobby";
     if (!this.allReady()) return "not_ready";
     if (this.racers.length === 0) return "not_ready";
 

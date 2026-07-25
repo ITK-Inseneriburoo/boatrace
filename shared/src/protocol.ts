@@ -88,6 +88,12 @@ export type S2C =
       config: RoomConfig;
       /** playerId → stardikoha järjekorranumber */
       spawns: Record<string, number>;
+      /**
+       * Ainult taasühendusel keset sõitu: serveri arvestuses kehtiv progress.
+       * Ilma selleta ehitaks klient väravaloenduri nullist ja server ignoreeriks
+       * seejärel iga tema väravat (Room.handleGate nõuab täpselt nextGate'i).
+       */
+      resume?: { lap: number; nextGate: number; lapTimes: number[] };
     }
   | { type: "raceStarted"; startTime: number }
   | ({ type: "peer"; id: string; st: number } & StatePayload)

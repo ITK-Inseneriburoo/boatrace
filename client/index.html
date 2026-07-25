@@ -45,6 +45,13 @@
         transform-origin: left;
         animation: boot-progress 1.35s ease-in-out infinite;
       }
+      /* Kui varade laadija on käivitunud, läheb riba määramatust päris
+         edenemiseks: --boot-progress on 0..1 ja animatsioon lülitub välja. */
+      #boot-loader.measured .boot-bar::after {
+        animation: none;
+        transform: scaleX(var(--boot-progress, 0));
+        transition: transform 0.25s ease-out;
+      }
       .boot-bar,
       #boot-status { width: min(360px, 100%); margin-right: auto; margin-left: auto; }
       #boot-status { min-height: 1.4em; margin-top: 14px; color: #9fb0bc; font-size: 0.9rem; }

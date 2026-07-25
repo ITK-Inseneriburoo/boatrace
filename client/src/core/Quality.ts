@@ -12,8 +12,13 @@ export interface QualityTier {
   pipeline: PipelineConfig;
   /** PBR-tekstuuride eelistatud resolutsioon + anisotroopia */
   texRes: "1k" | "2k";
+  /**
+   * HDRI resolutsioon eraldi texRes'ist: 2k fail on 5,4 MB ja seda kasutatakse
+   * ainult taustaks + PMREM/256² kuubikuks. Ainult ultra maksab selle kinni.
+   */
+  hdriRes: "1k" | "2k";
   anisotropy: number;
-  /** Partikliarvude kordaja (vihm, pritsmed) */
+  /** Partikliarvude kordaja: vihm, pritsmed ja maastikudetail */
   particleScale: number;
   /** Ookeani lisad */
   ocean: { foamTex: boolean; shoreAlpha: boolean; planarRes: 0 | 512 | 1024 };
@@ -32,8 +37,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     pixelRatio: 2.0,
     shadows: true,
     shadowRes: 4096,
-    pipeline: { composer: true, samples: 4, aa: "smaa", bloom: true, gtao: true },
+    pipeline: { composer: true, samples: 4, aa: "smaa", bloom: true, gtao: true, grade: true },
     texRes: "2k",
+    hdriRes: "2k",
     anisotropy: 16,
     particleScale: 1.0,
     ocean: { foamTex: true, shoreAlpha: true, planarRes: 1024 },
@@ -44,8 +50,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     pixelRatio: 1.5,
     shadows: true,
     shadowRes: 2048,
-    pipeline: { composer: true, samples: 4, aa: "smaa", bloom: true, gtao: false },
+    pipeline: { composer: true, samples: 4, aa: "smaa", bloom: true, gtao: false, grade: true },
     texRes: "2k",
+    hdriRes: "1k",
     anisotropy: 16,
     particleScale: 1.0,
     ocean: { foamTex: true, shoreAlpha: true, planarRes: 512 },
@@ -56,8 +63,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     pixelRatio: 1.25,
     shadows: true,
     shadowRes: 1024,
-    pipeline: { composer: true, samples: 0, aa: "fxaa", bloom: true, gtao: false },
+    pipeline: { composer: true, samples: 0, aa: "fxaa", bloom: true, gtao: false, grade: true },
     texRes: "1k",
+    hdriRes: "1k",
     anisotropy: 4,
     particleScale: 0.7,
     ocean: { foamTex: true, shoreAlpha: false, planarRes: 0 },
@@ -69,8 +77,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     pixelRatio: 1.0,
     shadows: false,
     shadowRes: 512,
-    pipeline: { composer: false, samples: 0, aa: "none", bloom: false, gtao: false },
+    pipeline: { composer: false, samples: 0, aa: "none", bloom: false, gtao: false, grade: false },
     texRes: "1k",
+    hdriRes: "1k",
     anisotropy: 1,
     particleScale: 0.4,
     ocean: { foamTex: false, shoreAlpha: false, planarRes: 0 },

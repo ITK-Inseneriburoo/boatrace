@@ -133,7 +133,7 @@ export class RemoteBoat {
     public readonly playerId: string,
     public readonly vehicle: VehicleId,
     name: string,
-    color: number,
+    public readonly color: number,
   ) {
     this.mesh = new THREE.Group();
     this.boatModel = buildBoatModel(vehicle, color);

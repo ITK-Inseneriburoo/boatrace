@@ -1,6 +1,7 @@
 import "./ui/styles/ui.css";
 import { registerSW } from "virtual:pwa-register";
 import { Game } from "./Game";
+import { setAssetProgressHandler } from "./core/AssetLoading";
 import { isAppleMobile } from "./core/Platform";
 import { t } from "./ui/i18n/et";
 
@@ -23,13 +24,26 @@ const bootStatus = document.getElementById("boot-status") as HTMLElement;
 
 async function boot(): Promise<void> {
   bootStatus.textContent = t("boot.laadimine");
+  // Päris edenemine määramatu riba asemel. `total` kasvab jooksvalt (üks asset
+  // võib käivitada järgmise), seega ainus aus asi on suhe — mitte tagasi
+  // hüppav protsent: hoia seni saavutatud maksimumi.
+  let shown = 0;
+  setAssetProgressHandler((done, total) => {
+    if (total === 0) return;
+    bootLoader.classList.add("measured");
+    shown = Math.max(shown, done / total);
+    bootLoader.style.setProperty("--boot-progress", String(shown));
+    bootStatus.textContent = `${t("boot.laadimine")} ${Math.round(shown * 100)}%`;
+  });
   try {
     const game = new Game(canvas, uiRoot);
     await game.start();
+    setAssetProgressHandler(null);
     bootLoader.classList.add("done");
     window.setTimeout(() => bootLoader.remove(), 450);
   } catch (err) {
     console.error("Mängu käivitamine ebaõnnestus:", err);
+    setAssetProgressHandler(null);
     bootLoader.classList.add("failed");
     bootStatus.textContent = t("boot.viga");
   }

@@ -55,6 +55,8 @@ function softCircleTexture(): THREE.CanvasTexture {
 export class ParticlePool {
   readonly points: THREE.Points;
   private cursor = 0;
+  /** Kasutuses olev osa basseinist (graafikaaste); ülejäänu jääb joonistamata */
+  private active: number;
   private pos: THREE.BufferAttribute;
   private vel: THREE.BufferAttribute;
   private spawnT: THREE.BufferAttribute;
@@ -67,6 +69,7 @@ export class ParticlePool {
     color: number,
     gravity: number,
   ) {
+    this.active = N;
     const geo = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
     this.vel = new THREE.BufferAttribute(new Float32Array(N * 3), 3);
@@ -97,6 +100,16 @@ export class ParticlePool {
     this.points.frustumCulled = false;
   }
 
+  /**
+   * Graafikaastme partiklikordaja. Piirab nii spawn-kursori kui ka joonistatava
+   * vahemiku — pelk setDrawRange jätaks spawnid nähtamatusse ossa ja vilguks.
+   */
+  setDetail(scale: number): void {
+    this.active = Math.max(32, Math.round(this.N * Math.min(Math.max(scale, 0.05), 1)));
+    this.cursor = this.cursor % this.active;
+    this.points.geometry.setDrawRange(0, this.active);
+  }
+
   spawn(
     x: number, y: number, z: number,
     vx: number, vy: number, vz: number,
@@ -105,7 +118,7 @@ export class ParticlePool {
     time: number,
   ): void {
     const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.N;
+    this.cursor = (this.cursor + 1) % this.active;
     this.pos.setXYZ(i, x, y, z);
     this.vel.setXYZ(i, vx, vy, vz);
     this.spawnT.setX(i, time);

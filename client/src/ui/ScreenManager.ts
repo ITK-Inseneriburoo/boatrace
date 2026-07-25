@@ -6,8 +6,12 @@ export interface Screen {
 }
 
 /** Näitab korraga täpselt ühte ekraani; HUD on eraldi (mitte ekraan) */
+/** Väljuva ekraani tuhmumise kestus — peab vastama ui.css .screen üleminekule */
+const LEAVE_MS = 220;
+
 export class ScreenManager {
   private current: Screen | null = null;
+  private leaveTimers = new WeakMap<HTMLElement, number>();
 
   constructor(private root: HTMLElement) {}
 
@@ -19,14 +23,38 @@ export class ScreenManager {
   show(screen: Screen | null): void {
     if (this.current === screen) return;
     if (this.current) {
-      this.current.el.classList.remove("active");
+      this.fadeOut(this.current.el);
       this.current.onHide?.();
     }
     this.current = screen;
     if (screen) {
-      screen.el.classList.add("active");
+      const el = screen.el;
+      // Kui sama ekraan oli alles tuhmumas, katkesta see
+      const timer = this.leaveTimers.get(el);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        this.leaveTimers.delete(el);
+      }
+      el.classList.remove("leaving");
+      // display:none pealt ei käivitu üleminek kunagi. Tee element esmalt
+      // nähtavaks läbipaistvana, sunni layout ja alles siis lisa .active —
+      // muidu liidab brauser mõlemad muutused üheks kaadriks.
+      el.classList.add("entering");
+      void el.offsetWidth;
+      el.classList.remove("entering");
+      el.classList.add("active");
       screen.onShow?.();
     }
+  }
+
+  private fadeOut(el: HTMLElement): void {
+    el.classList.remove("active");
+    el.classList.add("leaving");
+    const timer = window.setTimeout(() => {
+      el.classList.remove("leaving");
+      this.leaveTimers.delete(el);
+    }, LEAVE_MS);
+    this.leaveTimers.set(el, timer);
   }
 }
 

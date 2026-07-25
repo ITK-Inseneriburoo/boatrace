@@ -13,13 +13,11 @@ export class LobbyBrowser implements Screen {
 
   private listWrap: HTMLElement;
   private statusEl: HTMLElement;
-  private noticeEl: HTMLElement;
   private nameInput: HTMLInputElement;
 
   constructor() {
     this.listWrap = h("div", {});
     this.statusEl = h("div", { style: "color:var(--text-dim)" }, t("lobby.yhendus"));
-    this.noticeEl = h("div", { class: "notice", style: "display:none" });
     this.nameInput = h("input", {
       type: "text",
       placeholder: t("lobby.tubaNimi"),
@@ -42,7 +40,6 @@ export class LobbyBrowser implements Screen {
           { class: "panel center-wrap", style: "gap:16px;min-width:520px" },
           h("h2", { style: "margin:0" }, t("lobby.pealkiri")),
           this.statusEl,
-          this.noticeEl,
           this.listWrap,
           h("div", { class: "row" }, this.nameInput, createBtn, backBtn),
         ),
@@ -50,9 +47,15 @@ export class LobbyBrowser implements Screen {
     );
   }
 
-  setConnectionStatus(connected: boolean): void {
-    this.statusEl.textContent = connected ? "" : t("lobby.katkes");
-    this.statusEl.style.display = connected ? "none" : "";
+  /**
+   * Kolm olekut, mitte kaks: esimene ühendumine ei ole katkestus. Varem näidati
+   * kohe pärast "Mängi võrgus" vajutamist teksti "Ühendus katkes".
+   */
+  setConnectionStatus(state: "connecting" | "connected" | "lost"): void {
+    this.statusEl.textContent =
+      state === "connected" ? "" : state === "connecting" ? t("lobby.yhendus") : t("lobby.katkes");
+    this.statusEl.classList.toggle("warning", state === "lost");
+    this.statusEl.style.display = state === "connected" ? "none" : "";
   }
 
   setRooms(rooms: RoomSummary[]): void {
@@ -98,8 +101,4 @@ export class LobbyBrowser implements Screen {
     this.listWrap.replaceChildren(table);
   }
 
-  showNotice(text: string): void {
-    this.noticeEl.textContent = text;
-    this.noticeEl.style.display = "";
-  }
 }

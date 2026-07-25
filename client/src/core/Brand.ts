@@ -17,7 +17,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = url;
-    }));
+    }), "optional");
     imgCache.set(url, p);
   }
   return p;

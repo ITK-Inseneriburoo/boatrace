@@ -35,6 +35,8 @@ export class MainMenu implements Screen {
   onTrack: (id: TrackId) => void = () => {};
   /** Ilmavalik muutus — taust vahetab ilma kohe */
   onWeather: (id: WeatherId) => void = () => {};
+  /** Sõidukivalik muutus — mudel saab eelnevalt soojaks laadida */
+  onVehicle: (id: VehicleId) => void = () => {};
   multiplayerEnabled = false;
 
   private choices: MenuChoices = {
@@ -122,6 +124,7 @@ export class MainMenu implements Screen {
         card.classList.add("selected");
         this.choices.vehicle = id;
         this.persist();
+        this.onVehicle(id);
       };
       cardEls.push(card);
       vehicles.appendChild(card);
@@ -375,6 +378,10 @@ export class MainMenu implements Screen {
 
   currentWeather(): WeatherId {
     return this.choices.weather;
+  }
+
+  currentVehicle(): VehicleId {
+    return this.choices.vehicle;
   }
 
   enableMultiplayer(): void {

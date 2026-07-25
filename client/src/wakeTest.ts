@@ -28,7 +28,7 @@ function frame(): void {
   );
   wake.begin();
   wake.stamp(x, z, yaw, 0.9);
-  wake.render(renderer);
+  wake.render(renderer, 0.016);
   renderer.render(scene, cam);
   requestAnimationFrame(frame);
 }

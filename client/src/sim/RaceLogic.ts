@@ -40,6 +40,22 @@ export class RaceLogic {
     this.prevSigned.clear();
   }
 
+  /**
+   * Võta üle serveri väravaloendur (taasühendus keset sõitu). Server on
+   * tulemuste autoriteet ja Room.handleGate loeb AINULT täpselt järgmise
+   * värava — ilma selleta jääks nullist alustanud klient igaveseks DNF-i.
+   * lapStartTime tuleb läbitud ringide summast: raceTime algab sõidu algusest.
+   */
+  resumeFrom(lap: number, nextGate: number, lapTimes: number[], elapsedSec: number): void {
+    this.lap = lap;
+    this.nextGate = nextGate;
+    this.lapTimes = [...lapTimes];
+    this.bestLap = lapTimes.length ? Math.min(...lapTimes) : Infinity;
+    this.raceTime = Math.max(0, elapsedSec);
+    this.lapStartTime = lapTimes.reduce((sum, ms) => sum + ms, 0) / 1000;
+    this.prevSigned.clear();
+  }
+
   /** Viimati läbitud värav (respawni jaoks) */
   get lastGate(): Gate {
     const i = (this.nextGate - 1 + this.world.gates.length) % this.world.gates.length;

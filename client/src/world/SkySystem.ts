@@ -3,15 +3,17 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
 import type { WeatherPreset } from "./WeatherPresets";
 import type { Engine } from "../core/Engine";
-import { getTextureRes } from "../core/Textures";
+import { currentTier } from "../core/Quality";
 import { trackAsset } from "../core/AssetLoading";
 
 const rgbeLoader = new RGBELoader();
+/** Välgusähvatuse värv, mille poole udu hetkeks nihkub */
+const FLASH_COLOR = new THREE.Color(0xdfe9f2);
 const hdriCache = new Map<string, Promise<THREE.DataTexture | null>>();
 
-/** Lae HDRI eelistatud resolutsioonis, 2k puudumisel 1k; viga → null */
+/** Lae HDRI astme järgi (2k ainult ultra), 2k puudumisel 1k; viga → null */
 function loadHdri(base: string): Promise<THREE.DataTexture | null> {
-  const res = getTextureRes();
+  const res = currentTier.hdriRes;
   const key = `${base}@${res}`;
   let p = hdriCache.get(key);
   if (!p) {
@@ -22,7 +24,9 @@ function loadHdri(base: string): Promise<THREE.DataTexture | null> {
         tex.mapping = THREE.EquirectangularReflectionMapping;
         return tex;
       })
-      .catch(() => null));
+      // HDRI on protseduurilise taeva täiendus, mitte eeldus — käivitus ei tohi
+      // seda oodata (2k fail on 5,4 MB).
+      .catch(() => null), "optional");
     hdriCache.set(key, p);
   }
   return p;
@@ -67,6 +71,10 @@ export class SkySystem {
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 500;
     this.sunLight.shadow.bias = -0.0004;
+    // bias üksi nihutab kogu sügavust ja jätab peenikesed geomeetriad (mastid,
+    // piirded, vaiad) kas acne'sse või varjust lahti. normalBias nihutab
+    // sämpli piki normaali — täpselt see, mida sellised objektid vajavad.
+    this.sunLight.shadow.normalBias = 0.035;
     const s = 70;
     const cam = this.sunLight.shadow.camera;
     cam.left = -s; cam.right = s; cam.top = s; cam.bottom = -s;
@@ -191,14 +199,33 @@ export class SkySystem {
     if (this.lightningActive > 0) {
       this.lightningActive -= dt;
       this.lightningLight.intensity = this.lightningActive > 0 ? 8 : 0;
+      this.applyFlash(this.lightningActive > 0 ? 1 : 0, p);
     } else {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
         this.lightningTimer = 4 + Math.random() * 11;
         this.lightningActive = 0.12 + Math.random() * 0.1;
         this.lightningLight.intensity = 8;
+        this.applyFlash(1, p);
         this.onLightning(0.6 + Math.random() * 2.5);
       }
+    }
+  }
+
+  /**
+   * Välk valgustab kogu maailma, mitte ainult suunavalguse suunda: udu lööb
+   * valgeks, ambient tõuseb ja säritus hüppab. Ainult suunavalgust pulseerides
+   * jäid varjuküljed ja udune kaugus täiesti puutumata.
+   */
+  private applyFlash(k: number, p: WeatherPreset): void {
+    this.hemiLight.intensity =
+      (p.hdriHemiIntensity !== undefined && !this.sky.visible
+        ? p.hdriHemiIntensity
+        : p.hemiIntensity) + k * 1.2;
+    this.engine.renderer.toneMappingExposure = p.exposure * (1 + k * 0.45);
+    const fog = this.engine.scene.fog;
+    if (fog instanceof THREE.FogExp2) {
+      fog.color.set(p.fogColor).lerp(FLASH_COLOR, k * 0.55);
     }
   }
 }

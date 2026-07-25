@@ -35,6 +35,7 @@ export class Hud {
   private spectatorEl: HTMLElement;
   private minimap: Minimap | null = null;
   private centerTimer = 0;
+  private centerPriority = 0;
   private legendEl: HTMLElement;
   private pauseEl: HTMLElement;
   private quitBtn: HTMLButtonElement;
@@ -228,17 +229,32 @@ export class Hud {
     this.wrongEl.style.display = on ? "" : "none";
   }
 
-  /** Suur keskteade (loendus, START, FINIŠ) — kaob ise */
-  flashCenter(text: string, seconds = 1): void {
+  /**
+   * Suur keskteade (loendus, START, FINIŠ) — kaob ise.
+   *
+   * `priority` hoiab ära, et möödaminnes läbitud boost-padi pühiks ära äsja
+   * kuvatud ringiaja või rekordi. Sama või kõrgem prioriteet kirjutab üle,
+   * madalam ootab, kuni eelmine on kadunud.
+   */
+  flashCenter(text: string, seconds = 1, priority = 0): void {
+    if (this.centerTimer > 0 && priority < this.centerPriority) return;
     this.centerEl.textContent = text;
     this.centerTimer = seconds;
+    this.centerPriority = priority;
     this.centerEl.style.display = "";
+    // Restardi pop-animatsioon ka siis, kui tekst vahetub järjest
+    this.centerEl.classList.remove("pop");
+    void this.centerEl.offsetWidth;
+    this.centerEl.classList.add("pop");
   }
 
   update(dt: number, dots: MinimapDot[]): void {
     if (this.centerTimer > 0) {
       this.centerTimer -= dt;
-      if (this.centerTimer <= 0) this.centerEl.style.display = "none";
+      if (this.centerTimer <= 0) {
+        this.centerEl.style.display = "none";
+        this.centerPriority = 0;
+      }
     }
     this.minimap?.render(dots);
   }

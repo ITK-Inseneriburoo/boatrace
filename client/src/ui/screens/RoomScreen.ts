@@ -144,10 +144,17 @@ export class RoomScreen implements Screen {
     while (this.chatLog.children.length > 60) this.chatLog.firstChild?.remove();
   }
 
-  showNotice(text: string): void {
+  /** Lühiajaline teade (jagamislink). Varem jäi see ekraanile sessiooni lõpuni. */
+  showNotice(text: string, seconds = 6): void {
     this.noticeEl.textContent = text;
     this.noticeEl.style.display = "";
+    if (this.noticeTimer !== null) window.clearTimeout(this.noticeTimer);
+    this.noticeTimer = window.setTimeout(() => {
+      this.noticeEl.style.display = "none";
+      this.noticeTimer = null;
+    }, seconds * 1000);
   }
+  private noticeTimer: number | null = null;
 
   setRoom(room: RoomStateMsg): void {
     this.room = room;
@@ -170,7 +177,7 @@ export class RoomScreen implements Screen {
       const tags: string[] = [];
       if (p.id === room.hostId) tags.push(t("tuba.host"));
       if (p.spectator) tags.push("👁 " + t("tuba.vaatleja").toLowerCase());
-      if (!p.connected) tags.push("⚠ ühendus katkes");
+      if (!p.connected) tags.push(t("tuba.yhendusKatkes"));
       const ready = p.spectator || p.id === room.hostId || p.ready;
       const row = h(
         "div",

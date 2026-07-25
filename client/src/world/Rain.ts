@@ -43,24 +43,20 @@ function streakTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
-/** Vihm: punktisprite'id kaamera ümbruses, Y mähitud shaderis */
+/**
+ * Vihm: punktisprite'id kaamera ümbruses, Y mähitud shaderis.
+ *
+ * Geomeetria luuakse alles esimesel sisselülitamisel — päikselise ilmaga
+ * (vaikimisi) ei allokeeritud varem 3000 partiklit mitte millegi jaoks.
+ * Partikliarvu skaleerib graafikaaste (QualityTier.particleScale).
+ */
 export class Rain {
   readonly points: THREE.Points;
   private mat: THREE.ShaderMaterial;
+  private built = false;
+  private detail = 1;
 
-  constructor(count: number) {
-    const geo = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
-    const speed = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 44;
-      pos[i * 3 + 1] = Math.random() * 25;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 44;
-      speed[i] = 16 + Math.random() * 9;
-    }
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("aSpeed", new THREE.BufferAttribute(speed, 1));
-
+  constructor(private maxCount: number) {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -72,12 +68,39 @@ export class Rain {
       transparent: true,
       depthWrite: false,
     });
-    this.points = new THREE.Points(geo, this.mat);
+    this.points = new THREE.Points(new THREE.BufferGeometry(), this.mat);
     this.points.frustumCulled = false;
     this.points.visible = false;
   }
 
+  private build(): void {
+    const geo = this.points.geometry;
+    const pos = new Float32Array(this.maxCount * 3);
+    const speed = new Float32Array(this.maxCount);
+    for (let i = 0; i < this.maxCount; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 44;
+      pos[i * 3 + 1] = Math.random() * 25;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 44;
+      speed[i] = 16 + Math.random() * 9;
+    }
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("aSpeed", new THREE.BufferAttribute(speed, 1));
+    this.built = true;
+    this.applyDetail();
+  }
+
+  /** Graafikaastme partiklikordaja — joonistatakse ainult osa puhvrist */
+  setDetail(scale: number): void {
+    this.detail = Math.min(Math.max(scale, 0.05), 1);
+    if (this.built) this.applyDetail();
+  }
+
+  private applyDetail(): void {
+    this.points.geometry.setDrawRange(0, Math.round(this.maxCount * this.detail));
+  }
+
   setEnabled(on: boolean): void {
+    if (on && !this.built) this.build();
     this.points.visible = on;
   }
 

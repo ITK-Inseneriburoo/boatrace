@@ -9,8 +9,13 @@ export default defineConfig({
       injectRegister: null,
       manifest: false,
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,hdr,glb,webmanifest,txt}"],
-        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        // Precache ainult rakenduse kest. Varem olid siin ka webp/hdr/glb, mis
+        // tähendas ~37 MB allalaadimist juba esimesel külastusel — paralleelselt
+        // mängu enda kriitiliste päringutega. Suured varad käivad nüüd
+        // runtimeCaching'u kaudu: nad jõuavad vahemällu siis, kui neid päriselt
+        // kasutatakse, ja offline-tugi säilib.
+        globPatterns: ["**/*.{js,css,html,ico,svg,webmanifest,txt}", "icons/*.png"],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -23,6 +28,19 @@ export default defineConfig({
         // ja jõuab network-first reeglist ette.
         directoryIndex: null,
         runtimeCaching: [
+          {
+            // Tekstuurid, mudelid ja HDRI-d: sisu on failinime taga muutumatu,
+            // seega CacheFirst. Vahemällu jõuavad ainult tegelikult kasutatud
+            // varad (nt ainult valitud raja propid).
+            urlPattern: ({ url }) =>
+              /\/(textures|models|env|brand)\/.*\.(webp|png|jpe?g|glb|hdr|svg)$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: {
+              cacheName: "boatrace-assets",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 60 },
+            },
+          },
           {
             urlPattern: ({ request }) => request.mode === "navigate",
             handler: "NetworkFirst",

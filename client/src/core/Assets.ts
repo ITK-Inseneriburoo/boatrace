@@ -30,6 +30,8 @@ export function loadModel(name: string, matte = true): Promise<THREE.Group | nul
         g.traverse((o) => {
           if (o instanceof THREE.Mesh) {
             o.castShadow = true;
+            // Kraanad, laevad ja puud varjutasid seni kõike peale iseenda
+            o.receiveShadow = true;
             const mats = Array.isArray(o.material) ? o.material : [o.material];
             for (const m of mats) {
               if (!(m instanceof THREE.MeshStandardMaterial)) continue;
@@ -57,7 +59,7 @@ export function loadModel(name: string, matte = true): Promise<THREE.Group | nul
         // 404 on ootuspärane (progressiivne täiustus); parse-viga tasub näha
         console.warn(`loadModel: ${name} jäi protseduuriliseks:`, err?.message ?? err);
         return null;
-      }));
+      }), "optional");
     cache.set(key, p);
   }
   // Iga kasutaja saab oma klooni. NB: clone(true) jagab materjale —
@@ -74,7 +76,7 @@ export function loadModel(name: string, matte = true): Promise<THREE.Group | nul
       }
     });
     return c;
-  }));
+  }), "optional");
 }
 
 /**

@@ -95,6 +95,7 @@ export class EngineSound {
    * @param throttle [0..1], speedRatio [0..1], airborne — RPM hüppab propeller-veest-väljas
    * @param pos kaugpaadi asukoht (spatial)
    * @param dopplerScale suhtelisest radiaalkiirusest [0.85..1.15]
+   * @param boosting boost annab +38% tippkiirust — enne ei kuulnud sellest midagi
    */
   update(
     dt: number,
@@ -103,6 +104,7 @@ export class EngineSound {
     airborne: boolean,
     pos?: { x: number; y: number; z: number },
     dopplerScale = 1,
+    boosting = false,
   ): void {
     if (!this.started) this.start();
     const ctx = this.audio.ctx;
@@ -110,6 +112,9 @@ export class EngineSound {
 
     let target = 0.22 + 0.78 * (Math.abs(throttle) * 0.55 + speedRatio * 0.45);
     if (airborne) target = Math.min(target * 1.35, 1.15);
+    // Boost tõstab pöördeid üle tavalise lae — kuuldav "turbo" ka siis, kui
+    // kiirus on juba laes ja speedRatio enam ei kasva.
+    if (boosting) target = Math.min(target * 1.22 + 0.1, 1.3);
     this.rpm = damp(this.rpm, target, airborne ? 9 : 3.5, dt);
 
     // Burble: madalal RPM-il juhuslikud katked

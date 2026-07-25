@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { trackAsset } from "./AssetLoading";
+import { trackAsset, type AssetPriority } from "./AssetLoading";
 
 /**
  * PBR-tekstuurisettide laadija. Ainus koht, kus bitmap-tekstuure laaditakse —
@@ -24,15 +24,15 @@ const issued = new Set<THREE.Texture>();
 let texRes: "1k" | "2k" = "1k";
 let anisotropy = 4;
 
-/** Hetke tekstuuriresolutsioon (ka HDRI failivaliku jaoks SkySystem'is) */
-export function getTextureRes(): "1k" | "2k" {
-  return texRes;
-}
-
 /** Kutsu Game.applyGraphics'ist. Uuendab ka juba laetud tekstuure. */
 export function setTextureQuality(res: "1k" | "2k", aniso: number, maxAniso: number): void {
   texRes = res;
-  anisotropy = Math.min(aniso, maxAniso);
+  const next = Math.min(aniso, maxAniso);
+  // needsUpdate sunnib KÕIGI tekstuuride uuesti-üleslaadimise. Automaatne
+  // kvaliteedilangetus jookseb keset sõitu, seega tee seda ainult siis, kui
+  // anisotroopia päriselt muutus.
+  if (next === anisotropy) return;
+  anisotropy = next;
   for (const t of issued) {
     t.anisotropy = anisotropy;
     t.needsUpdate = true;
@@ -47,11 +47,15 @@ function setup(t: THREE.Texture, srgb: boolean): THREE.Texture {
   return t;
 }
 
-function tryLoad(url: string, srgb: boolean): Promise<THREE.Texture | null> {
+function tryLoad(
+  url: string,
+  srgb: boolean,
+  priority: AssetPriority = "critical",
+): Promise<THREE.Texture | null> {
   return trackAsset(loader
     .loadAsync(url)
     .then((t) => setup(t, srgb))
-    .catch(() => null));
+    .catch(() => null), priority);
 }
 
 /**
@@ -63,21 +67,24 @@ export function loadPbrSet(base: string): Promise<PbrSet | null> {
   const key = `${base}@${texRes}`;
   let p = cache.get(key);
   if (!p) {
+    // PBR-sett on alati täiendus: maastik joonistub esmalt vertex-värvidega
+    // (Terrain.installSplatAsync) ja propid protseduuriliste materjalidega.
+    // 2k maastikusett on ~13,5 MB — käivitus ei tohi seda oodata.
     p = trackAsset((async () => {
       let res: "1k" | "2k" = texRes;
-      let color = await tryLoad(`${base}_${res}_color.webp`, true);
+      let color = await tryLoad(`${base}_${res}_color.webp`, true, "optional");
       if (!color && res === "2k") {
         res = "1k";
-        color = await tryLoad(`${base}_${res}_color.webp`, true);
+        color = await tryLoad(`${base}_${res}_color.webp`, true, "optional");
       }
       if (!color) return null;
       const [normal, rough, ao] = await Promise.all([
-        tryLoad(`${base}_${res}_normal.webp`, false),
-        tryLoad(`${base}_${res}_rough.webp`, false),
-        tryLoad(`${base}_${res}_ao.webp`, false),
+        tryLoad(`${base}_${res}_normal.webp`, false, "optional"),
+        tryLoad(`${base}_${res}_rough.webp`, false, "optional"),
+        tryLoad(`${base}_${res}_ao.webp`, false, "optional"),
       ]);
       return { color, normal, rough, ao };
-    })());
+    })(), "optional");
     cache.set(key, p);
   }
   return p;

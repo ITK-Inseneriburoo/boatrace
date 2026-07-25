@@ -113,6 +113,8 @@ export class GhostBoat {
   readonly mesh: THREE.Group;
   readonly lapMs: number;
   private samples: Sample[];
+  /** progress-bin → aeg (s); vt buildProgressIndex */
+  private progressTime: Float32Array | null = null;
 
   constructor(data: GhostData) {
     this.samples = data.samples;
@@ -136,6 +138,36 @@ export class GhostBoat {
         o.castShadow = false;
       }
     });
+  }
+
+  /**
+   * Ehita tabel "raja edenemine → kummituse aeg". Ilma selleta arvutati deltat
+   * kujul `lapElapsed - parimRing * progress`, mis eeldab ühtlast tempot kogu
+   * ringi ulatuses — kurvides näitas see valet vahet.
+   */
+  buildProgressIndex(progressOf: (x: number, z: number) => number): void {
+    const BINS = 180;
+    const table = new Float32Array(BINS).fill(-1);
+    for (const s of this.samples) {
+      const bin = Math.min(BINS - 1, Math.max(0, Math.floor(progressOf(s[1], s[3]) * BINS)));
+      // Sämplid on ajajärjestuses; ise ennast lõikaval rajal võtame varaseima
+      if (table[bin] < 0) table[bin] = s[0];
+    }
+    let last = 0;
+    for (let i = 0; i < BINS; i++) {
+      if (table[i] < 0) table[i] = last;
+      else last = table[i];
+    }
+    this.progressTime = table;
+  }
+
+  /** Kummituse aeg (s) sellel raja edenemisel; null kui indeksit pole ehitatud */
+  timeAtProgress(p: number): number | null {
+    const t = this.progressTime;
+    if (!t) return null;
+    const x = Math.min(0.9999, Math.max(0, p)) * t.length;
+    const i = Math.floor(x);
+    return lerp(t[i], t[Math.min(t.length - 1, i + 1)], x - i);
   }
 
   /** @param lapElapsed aeg ringi algusest (s) */

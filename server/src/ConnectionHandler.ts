@@ -5,8 +5,11 @@ import { validateC2S } from "./validation";
 import type { Player } from "./Player";
 import { SessionManager } from "./SessionManager";
 import { RoomManager } from "./RoomManager";
+import { RECONNECT_GRACE_MS } from "../../shared/src/constants";
 
 const HELLO_TIMEOUT_MS = 5_000;
+/** Armuaeg + väike varu, et SessionManager jõuaks sessiooni enne meid aegunuks lugeda */
+const ROOM_HOLD_MS = RECONNECT_GRACE_MS + 1_000;
 const PRE_AUTH_MESSAGES_PER_SECOND = 10;
 
 /**
@@ -96,6 +99,9 @@ export class ConnectionHandler {
     if (player) {
       player.name = msg.name;
       player.color = msg.color;
+      // handleDisconnect eemaldas mängija alati; ilma taaslisamiseta ei jõuaks
+      // temani enam ükski broadcastRoomList ja lobi nimekiri külmuks vaikselt.
+      this.rooms.allPlayers.add(player);
 
       // Taastatud sessioon: saada täisolek
       player.send({
@@ -114,6 +120,16 @@ export class ConnectionHandler {
             startsAt: player.room.raceStartsAt,
             config: player.room.config,
             spawns,
+            // Loenduse ajal pole veel midagi taastada; sõidu ajal PEAB klient
+            // serveri väravaloenduri üle võtma, muidu jääb ta igaveseks DNF-i.
+            resume:
+              player.room.phase === "racing" && !player.spectator
+                ? {
+                    lap: player.lap,
+                    nextGate: player.nextGate,
+                    lapTimes: [...player.lapTimes],
+                  }
+                : undefined,
           });
           if (player.room.phase === "racing") {
             player.send({ type: "raceStarted", startTime: player.room.raceStartTime });
@@ -148,7 +164,7 @@ export class ConnectionHandler {
             this.rooms.leaveRoom(player);
             this.rooms.allPlayers.delete(player);
           }
-        }, 61_000);
+        }, ROOM_HOLD_MS);
       } else {
         this.rooms.leaveRoom(player);
         this.rooms.allPlayers.delete(player);
@@ -260,6 +276,7 @@ export class ConnectionHandler {
         if (!p.room) break;
         const res = p.room.startRace(p);
         if (res === "not_host") this.sendError(p, "NOT_HOST", "Ainult host saab startida");
+        else if (res === "not_lobby") this.sendError(p, "ROOM_RACING", "Sõit juba käib");
         else if (res === "not_ready") this.sendError(p, "NOT_ALL_READY", "Kõik pole valmis");
         break;
       }

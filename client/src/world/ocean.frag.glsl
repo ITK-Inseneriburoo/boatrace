@@ -35,6 +35,25 @@ varying vec3 vNormal;
 varying float vCrest;
 
 #include <fog_pars_fragment>
+#include <common>
+#include <packing>
+#include <shadowmap_pars_fragment>
+
+/**
+ * Päikesevarju mask [0..1]. Kasutame ainult esimest suunavalgust (päike) —
+ * getShadowMask() käiks üle kõigi valgusallikate ja välk ei heida varje.
+ */
+float sunShadow() {
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  DirectionalLightShadow ds = directionalLightShadows[0];
+  return getShadow(
+    directionalShadowMap[0], ds.shadowMapSize, ds.shadowIntensity,
+    ds.shadowBias, ds.shadowRadius, vDirectionalShadowCoord[0]
+  );
+#else
+  return 1.0;
+#endif
+}
 
 void main() {
   vec3 N = normalize(vNormal);
@@ -81,7 +100,17 @@ void main() {
   // eksponentsiaalselt sügavusse (lineaarne mix nägi välja nagu gradient-dekaal)
   vec3 waterCol = mix(uWaterShallow, uWaterDeep, 1.0 - exp(-depth * uAbsorb));
 
-  vec3 col = mix(waterCol, env, fresnel);
+  // Päikesevari: ilma selleta surid kõik varjud rannajoonel ära ja vesi ei
+  // paistnud stseeni osana. Vari ei tohi vett mustaks teha — ainult päikese
+  // panuse maha võtta ja hajusvärvi veidi jahedamaks.
+  float shadow = sunShadow();
+  vec3 col = mix(waterCol * (0.72 + 0.28 * shadow), env, fresnel);
+
+  // Laineharja läbikumamine: kui päike on laine taga, paistab vesi harja
+  // servast rohekalt läbi. vCrest annab juba harja teravuse (vahu jaoks),
+  // seega maksab see kolm rida. Tormis on efekt kõige nähtavam.
+  float backLit = pow(max(dot(V, -uSunDir), 0.0), 4.0);
+  col += uWaterShallow * uSunColor * (backLit * vCrest * 0.35 * shadow);
 
   // Päikese specular-sära + glitter. uSunBoost viib tipud HDR-vahemikku
   // (lineaarses ruumis ~5–15) — bloom teeb neist päris sädelused,
@@ -91,7 +120,7 @@ void main() {
   float spec = pow(ndh, 260.0) * uSunBoost;
   float g = texture2D(uNoiseTex, vWorldPos.xz * 0.55 + uTime * 0.06).b;
   float glit = pow(ndh, 128.0) * g * g * uSunBoost * 0.12;
-  col += uSunColor * (spec + glit);
+  col += uSunColor * ((spec + glit) * shadow);
 
   // Vaht: laineharjad + kaldajoon + kiiluvesi
   float foamNoise = texture2D(uNoiseTex, vWorldPos.xz * 0.09 + uTime * 0.008).g;

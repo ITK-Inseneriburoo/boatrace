@@ -1,5 +1,6 @@
 import type { WeatherId } from "@shared/types";
 import { WAVE_SETS, type WaveSet } from "@shared/waves";
+import type { GradeParams } from "../fx/PostPipeline";
 
 export interface WeatherPreset {
   id: WeatherId;
@@ -39,6 +40,11 @@ export interface WeatherPreset {
   foamLevel: number;
   rainCount: number;
   lightning: boolean;
+  /**
+   * Lõppkihi värvigrade (fx/GradeShader). Siin, sest kõik teised välimuse
+   * nupud elavad juba selles tabelis.
+   */
+  grade: GradeParams;
 }
 
 export const WEATHERS: Record<WeatherId, WeatherPreset> = {
@@ -73,6 +79,8 @@ export const WEATHERS: Record<WeatherId, WeatherPreset> = {
     foamLevel: 0.72,
     rainCount: 0,
     lightning: false,
+    // Selge päev: kerge küllastus ja hoiatav vinjett, muidu neutraalne
+    grade: { vignette: 0.3, saturation: 1.08, contrast: 1.04, lift: [0, 0.004, 0.012] },
   },
   torm: {
     id: "torm",
@@ -99,6 +107,8 @@ export const WEATHERS: Record<WeatherId, WeatherPreset> = {
     foamLevel: 0.42,
     rainCount: 3000,
     lightning: true,
+    // Torm: külmem, madalama küllastusega ja tugevam vinjett — pilt tõmbub kokku
+    grade: { vignette: 0.5, saturation: 0.9, contrast: 1.1, lift: [0, 0.008, 0.022] },
   },
   udu: {
     id: "udu",
@@ -127,5 +137,7 @@ export const WEATHERS: Record<WeatherId, WeatherPreset> = {
     foamLevel: 0.85,
     rainCount: 0,
     lightning: false,
+    // Hämarik: soe varjutoon ja pehme kontrast
+    grade: { vignette: 0.44, saturation: 1.02, contrast: 0.98, lift: [0.016, 0.006, 0.004] },
   },
 };

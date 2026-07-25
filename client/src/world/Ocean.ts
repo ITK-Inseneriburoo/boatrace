@@ -76,8 +76,13 @@ export class Ocean {
       vertexShader: vertSrc,
       fragmentShader: fragSrc,
       fog: true,
+      // lights:true annab shaderile directionalShadowMap/-Matrix uniformid ja
+      // paneb WebGLPrograms'i USE_SHADOWMAP + NUM_DIR_LIGHT_SHADOWS defined'id
+      // seadma. Ilma selleta ei näeks vesi varje (vt ocean.frag.glsl sunShadow).
+      lights: true,
       uniforms: THREE.UniformsUtils.merge([
         THREE.UniformsLib.fog,
+        THREE.UniformsLib.lights,
         {
           uTime: { value: 0 },
           uWaveA: { value: [...Array(4)].map(() => new THREE.Vector4(1, 0, 0, 10)) },
