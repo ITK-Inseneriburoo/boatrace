@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { loadPbrSet } from "./Textures";
 import { trackAsset } from "./AssetLoading";
+import { enqueueWarmup } from "./Warmup";
 
 /**
  * Valikuliste glTF-mudelite laadija (Kenney kit, Sketchfab CC-BY sõidukid jm —
@@ -98,8 +99,10 @@ export async function preloadWorldAssets(renderer?: THREE.WebGLRenderer): Promis
   ]) {
     tasks.push(loadPbrSet(base).then((set) => {
       if (!set || !renderer) return;
+      // Üks tekstuur = üks järjekorratöö. 2048² üleslaadimine + mip-mapid on
+      // mitu millisekundit; korraga tehtuna andis see menüüs nähtava jõnksu.
       for (const t of [set.color, set.normal, set.rough, set.ao]) {
-        if (t) renderer.initTexture(t);
+        if (t) enqueueWarmup(() => renderer.initTexture(t));
       }
     }));
   }
@@ -119,7 +122,7 @@ export async function preloadWorldAssets(renderer?: THREE.WebGLRenderer): Promis
           for (const mat of mats) {
             if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
             for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap]) {
-              if (t) renderer.initTexture(t);
+              if (t) enqueueWarmup(() => renderer.initTexture(t));
             }
           }
         }

@@ -48,9 +48,20 @@ import { PlanarReflection } from "./world/PlanarReflection";
 import { preloadVehicleModel, prefetchOtherVehicleModels } from "./boats/BoatFactory";
 import { preloadWorldAssets } from "./core/Assets";
 import { waitForAssetLoads } from "./core/AssetLoading";
+import { drainWarmup, onWarmupIdle } from "./core/Warmup";
 import { GamepadNavigation } from "./ui/GamepadNavigation";
 
 type GameState = "menu" | "lobby" | "room" | "countdown" | "racing" | "results";
+
+/**
+ * Kaadrieelarve soojendustöödele (ms). Väike, sest üksikut tööd ei saa
+ * poolitada — eelarve otsustab ainult, mitu neist ühte kaadrisse mahub.
+ */
+const WARMUP_BUDGET_MS = 2.5;
+/** Loenduse ajal võib rohkem: paat seisab, jõnksu ei ole näha */
+const WARMUP_BUDGET_COUNTDOWN_MS = 10;
+/** Kaadrid pikemad kui see (s) → jäta soojendus vahele */
+const WARMUP_SKIP_FRAME_S = 0.024;
 
 /** Ilmade ristihäive kestus (s) */
 const WEATHER_BLEND_SEC = 1.3;
@@ -128,6 +139,7 @@ export class Game {
   private paused = false;
   private backgrounded = document.hidden;
   private engineReady = false;
+  private compileScheduled = false;
   private choices: MenuChoices | null = null;
   private gateArrow: THREE.Mesh;
   private boostCooldown = new Map<number, number>();
@@ -343,6 +355,25 @@ export class Game {
     this.hud.onQuit = () => this.quitRace();
 
     this.screens.show(this.menu);
+
+    // Kui soojendusjärjekord tühjeneb, on stseeni tõenäoliselt lisandunud uusi
+    // materjale (propid, GLB-vahetused). compileAsync kasutab
+    // KHR_parallel_shader_compile'i — muidu kompileeruksid need järgmise
+    // kaadri SEES ja annaksid täpselt sellesama jõnksu.
+    onWarmupIdle(() => {
+      if (this.compileScheduled || this.state === "racing") return;
+      this.compileScheduled = true;
+      const run = (): void => {
+        this.compileScheduled = false;
+        if (this.state === "racing") return;
+        void this.engine.renderer
+          .compileAsync(this.engine.scene, this.engine.camera)
+          .catch(() => undefined);
+      };
+      const idle = window.requestIdleCallback as typeof window.requestIdleCallback | undefined;
+      if (idle) idle(run, { timeout: 1500 });
+      else window.setTimeout(run, 300);
+    });
 
     this.engine.onUpdate = (dt) => {
       this.input.beginUpdate();
@@ -1416,6 +1447,18 @@ export class Game {
         g.center.z,
       );
       this.gateArrow.rotation.y = time * 1.5;
+    }
+
+    // Soojendustööd (GPU-üleslaadimised, shaderid) väikeste portsjonitena.
+    // Sõidu ajal EI tehta midagi — seal ei tohi ühtegi lisamillisekundit olla.
+    // Loenduse ajal seevastu suur eelarve: paat seisab ja kaamera on paigal,
+    // seega pikemad kaadrid ei paista välja — ja sõit algab tühja järjekorraga.
+    if (this.state === "countdown") {
+      drainWarmup(WARMUP_BUDGET_COUNTDOWN_MS);
+    } else if (this.state !== "racing" && frameDt < WARMUP_SKIP_FRAME_S) {
+      // Kohanduv: kui kaader oli niigi pikk (nõrk GPU, taustal muu koormus),
+      // ära lisa sellele veel üleslaadimist — järjekord ootab paremat hetke.
+      drainWarmup(WARMUP_BUDGET_MS);
     }
 
     // --- Efektid: pritsmed + kiiluvesi + vihm ---

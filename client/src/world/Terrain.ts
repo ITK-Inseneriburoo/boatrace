@@ -4,6 +4,7 @@ import { clamp, fbm2, smoothstep } from "@shared/math";
 import { loadPbrSet } from "../core/Textures";
 import { currentTier } from "../core/Quality";
 import { installSplat, type SplatOptions, type SplatUniforms } from "./materials/terrainSplat";
+import { enqueueWarmup } from "../core/Warmup";
 
 const GRID = 256;
 
@@ -231,7 +232,13 @@ export class Terrain {
       caustics: currentTier.caustics,
     };
     this.splatMat = mat;
-    this.splatUniforms = installSplat(mat, this.splatOpts);
+    // installSplat seab needsUpdate → maastikushaderi ümberkompileerimine.
+    // See on üksik mitmesaja-millisekundine stall; läheb samasse eelarvega
+    // järjekorda, kus tekstuuride üleslaadimised.
+    const opts = this.splatOpts;
+    enqueueWarmup(() => {
+      this.splatUniforms = installSplat(mat, opts);
+    });
   }
 
   /** Kaustika ja märja liiva animatsioon (kutsub TrackWorld.update) */

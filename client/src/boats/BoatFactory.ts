@@ -4,6 +4,7 @@ import { VEHICLES } from "@shared/vehicles";
 import { makeHullGeometry, makeJetskiHullGeometry } from "./boatMeshes";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { fitToSize, loadModel, wrapRotated } from "../core/Assets";
+import { enqueueWarmup } from "../core/Warmup";
 import { applyEnvIntensityTo } from "../world/env";
 import { currentTier } from "../core/Quality";
 
@@ -32,7 +33,7 @@ function warmModel(file: string, renderer?: THREE.WebGLRenderer): Promise<void> 
         for (const mat of mats) {
           if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
           for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.emissiveMap]) {
-            if (t) renderer.initTexture(t);
+            if (t) enqueueWarmup(() => renderer.initTexture(t));
           }
         }
       }
