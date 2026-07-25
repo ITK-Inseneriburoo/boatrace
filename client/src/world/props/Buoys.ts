@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { WaveSet } from "@shared/waves";
 import { getWaveHeight } from "@shared/waves";
+import { buoyTexture } from "./propTextures";
 
 export interface BuoyInstance {
   x: number;
@@ -13,13 +14,20 @@ export interface BuoyInstance {
 }
 
 function buoyGeometry(): THREE.BufferGeometry {
-  const base = new THREE.CylinderGeometry(0.55, 0.65, 0.55, 10);
+  const base = new THREE.CylinderGeometry(0.55, 0.65, 0.55, 12);
   base.translate(0, 0.28, 0);
-  const cone = new THREE.ConeGeometry(0.42, 1.25, 10);
+  // Kaitserõngas ujuki ümber — annab poile siluetti ja varju
+  const fender = new THREE.TorusGeometry(0.62, 0.09, 6, 14);
+  fender.rotateX(Math.PI / 2);
+  fender.translate(0, 0.24, 0);
+  const cone = new THREE.ConeGeometry(0.42, 1.25, 12);
   cone.translate(0, 1.15, 0);
-  const top = new THREE.SphereGeometry(0.13, 8, 6);
-  top.translate(0, 1.85, 0);
-  return mergeGeometries([base, cone, top]);
+  // Latern: kitsas kael + klaas tipus
+  const neck = new THREE.CylinderGeometry(0.09, 0.12, 0.2, 8);
+  neck.translate(0, 1.83, 0);
+  const top = new THREE.SphereGeometry(0.15, 10, 8);
+  top.translate(0, 2.0, 0);
+  return mergeGeometries([base, fender, cone, neck, top]);
 }
 
 /**
@@ -39,8 +47,11 @@ export class BuoyField {
   ) {
     this.baseColor = new THREE.Color(color);
     this.brightColor = new THREE.Color(bright);
+    // map jääb valkjaks (peegeldusriba + kulumistriibud) — poi tegelik värv
+    // tuleb instance-värvist ja korrutatakse selle peale.
     const mat = new THREE.MeshStandardMaterial({
-      roughness: 0.5,
+      map: buoyTexture(),
+      roughness: 0.55,
       metalness: 0.05,
       color: 0xffffff,
     });
@@ -50,6 +61,7 @@ export class BuoyField {
     // ning kogu poiväli kaoks, kui see vale piir jääb kaamera frustumist välja.
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
     for (let i = 0; i < instances.length; i++) {
       this.mesh.setColorAt(i, this.baseColor);
     }

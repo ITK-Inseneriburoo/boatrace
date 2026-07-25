@@ -11,6 +11,7 @@ import { buildProp } from "./props/Harbor";
 import { buildFlagPole, updateFlags } from "./props/Flags";
 import { TrackScenery } from "./props/Scenery";
 import { bannerTexture } from "../core/Brand";
+import { boostRingTexture } from "./props/propTextures";
 import { fitToBox, loadModel, wrapRotated } from "../core/Assets";
 import type { ColliderSet } from "../sim/Collisions";
 
@@ -56,6 +57,8 @@ export class TrackWorld {
   private rohelineField: BuoyField;
   private startField: BuoyField;
   private scenery: TrackScenery;
+  /** Boost-padjade noolte materjal — tekstuuri nihe keritakse update'is */
+  private boostStrip: THREE.MeshBasicMaterial | null = null;
 
   constructor(public def: TrackDef) {
     this.curve = new THREE.CatmullRomCurve3(
@@ -210,6 +213,21 @@ export class TrackWorld {
     });
     const ringGeo = new THREE.TorusGeometry(1, 0.065, 8, 36);
     const arrowGeo = new THREE.ConeGeometry(0.65, 1.5, 3);
+    // Vee peal kerivad nooled padja sees — rõngas üksi ei näidanud suunda.
+    // Alfaga tekstuur, seega ristküliku serva ei ole näha.
+    const stripTex = boostRingTexture();
+    const stripMat = new THREE.MeshBasicMaterial({
+      map: stripTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.85,
+    });
+    // u-telg peab osutama sõidusuunda (grupi lokaalne +Z)
+    const stripGeo = new THREE.PlaneGeometry(2, 1);
+    stripGeo.rotateX(-Math.PI / 2);
+    stripGeo.rotateY(-Math.PI / 2);
+    this.boostStrip = stripMat;
     (def.boosts ?? []).forEach((bd, index) => {
       const p = this.curve.getPointAt(bd.t);
       const tangent = this.curve.getTangentAt(bd.t).normalize();
@@ -222,7 +240,11 @@ export class TrackWorld {
       const arrow = new THREE.Mesh(arrowGeo, boostMat);
       arrow.position.y = 0.45;
       arrow.rotation.x = Math.PI / 2;
-      mesh.add(ring, arrow);
+      const strip = new THREE.Mesh(stripGeo, stripMat);
+      strip.scale.set(radius * 0.95, 1, radius * 0.75);
+      strip.position.y = 0.06;
+      strip.renderOrder = 2;
+      mesh.add(ring, arrow, strip);
       mesh.position.set(p.x + nx * bd.offset, 0, p.z + nz * bd.offset);
       mesh.rotation.y = Math.atan2(tangent.x, tangent.z);
       this.boosts.push({
@@ -375,6 +397,8 @@ export class TrackWorld {
     this.punaneField.update(waves, time, nextGate);
     this.rohelineField.update(waves, time, nextGate);
     this.startField.update(waves, time, nextGate === 0 ? 0 : -1);
+    // Nooled kerivad sõidusuunas; kõik padjad jagavad üht tekstuuri
+    if (this.boostStrip?.map) this.boostStrip.map.offset.x = -time * 0.55;
     for (const b of this.boosts) {
       const y = getWaveHeight(waves, b.x, b.z, time);
       b.mesh.position.y = y + 0.28 + Math.sin(time * 2.1 + b.phase) * 0.08;
