@@ -11,7 +11,7 @@ import { buildProp } from "./props/Harbor";
 import { buildFlagPole, updateFlags } from "./props/Flags";
 import { TrackScenery } from "./props/Scenery";
 import { bannerTexture } from "../core/Brand";
-import { boostRingTexture } from "./props/propTextures";
+import { boostRingTexture, checkerTexture } from "./props/propTextures";
 import { fitToBox, loadModel, wrapRotated } from "../core/Assets";
 import type { ColliderSet } from "../sim/Collisions";
 
@@ -59,6 +59,9 @@ export class TrackWorld {
   private scenery: TrackScenery;
   /** Boost-padjade noolte materjal — tekstuuri nihe keritakse update'is */
   private boostStrip: THREE.MeshBasicMaterial | null = null;
+  /** Stardipuu lampide materjalid (kaar laaditakse asünkroonselt) */
+  private startLamps: THREE.MeshStandardMaterial[] = [];
+  private startLightState: { lit: number; go: boolean } | null = null;
 
   constructor(public def: TrackDef) {
     this.curve = new THREE.CatmullRomCurve3(
@@ -142,6 +145,7 @@ export class TrackWorld {
       place.position.set(g0.center.x, 0, g0.center.z);
       place.rotation.y = Math.atan2(g0.dirX, g0.dirZ);
       this.group.add(place);
+      this.buildStartGantry(place, g0.width);
 
       // ITK bänner kaare alla — kaks kihti, et logo oleks mõlemalt poolt
       // õigetpidi (DoubleSide näitas tagant peegelpilti)
@@ -309,6 +313,93 @@ export class TrackWorld {
 
   setWeather(weather: import("@shared/types").WeatherId): void {
     this.scenery.setWeather(weather);
+  }
+
+  /**
+   * Stardipuu kaare ette: ruudulipu-riba ja kolm lampi. Sõitjad lähenevad
+   * -Z suunast (vt bänneri kommentaari), seega kogu värk on kaarest ettepoole
+   * nihutatud ja vaatab -Z poole — muidu jääks see kaare toru sisse.
+   *
+   * Stardituled olid seni ainult HUD-is; päris värava peal loeb loendus
+   * ka siis, kui mängija vaatab rada, mitte ekraaninurka.
+   */
+  private buildStartGantry(place: THREE.Group, gateWidth: number): void {
+    // Kaar on KUMER: sirge riba üle kogu laiuse jääks äärtes kaarest kõrgemale
+    // õhku rippuma. Kõik elemendid kasutavad seetõttu bänneri laiust (50%),
+    // mis mahub kaare lameda tipuosa alla, ja sama tasapinda (z = 0).
+    const w = gateWidth * 0.5;
+    const bannerH = gateWidth * 0.0625;
+    const bannerBottom = 4.9 - bannerH / 2;
+
+    // Ruudulipu-riba
+    const stripH = 0.5;
+    const stripTex = checkerTexture().clone();
+    stripTex.needsUpdate = true;
+    stripTex.repeat.set(Math.max(2, Math.round(w / (stripH * 2))), 1);
+    const strip = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, stripH),
+      new THREE.MeshStandardMaterial({ map: stripTex, roughness: 0.75, side: THREE.DoubleSide }),
+    );
+    // Bänneri alläärde, mitte kohale: kaare ülemine toru katab selle ära
+    strip.position.set(0, bannerBottom - stripH * 0.6, 0);
+    strip.rotation.y = Math.PI;
+    strip.castShadow = true;
+    place.add(strip);
+
+    // Stardipuu bänneri all, kergelt lähenejate poole (nad tulevad -Z suunast)
+    const lampY = bannerBottom - 1.35;
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(2.7, 0.7, 0.34),
+      new THREE.MeshStandardMaterial({ color: 0x1a1f25, roughness: 0.6, metalness: 0.3 }),
+    );
+    housing.position.set(0, lampY, -0.25);
+    housing.castShadow = true;
+    place.add(housing);
+
+    // Riputustorud korpuse ja bänneri vahel
+    for (const sx of [-1, 1]) {
+      const rod = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.05, 0.05, 0.62, 6),
+        new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.4, metalness: 0.8 }),
+      );
+      rod.position.set(sx * 1.1, lampY + 0.42, -0.25);
+      place.add(rod);
+    }
+
+    const lampGeo = new THREE.SphereGeometry(0.24, 14, 10);
+    this.startLamps = [-1, 0, 1].map((i) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0x2a3038,
+        emissive: 0x000000,
+        emissiveIntensity: 1.4,
+        roughness: 0.35,
+      });
+      const lamp = new THREE.Mesh(lampGeo, mat);
+      lamp.position.set(i * 0.85, lampY, -0.45);
+      lamp.scale.z = 0.7;
+      place.add(lamp);
+      return mat;
+    });
+    // Kaar võib laadida pärast seda, kui loendus on juba alanud
+    this.applyStartLights();
+  }
+
+  /**
+   * Stardituled: `lit` = mitu punast põleb (0..3), `go` = kõik roheliseks,
+   * null = kustu. Kutsutakse Game'ist koos HUD-i tuledega.
+   */
+  setStartLights(lit: number | null, go = false): void {
+    this.startLightState = lit === null ? null : { lit, go };
+    this.applyStartLights();
+  }
+
+  private applyStartLights(): void {
+    const st = this.startLightState;
+    this.startLamps.forEach((mat, i) => {
+      const on = st !== null && (st.go || i < st.lit);
+      mat.emissive.setHex(on ? (st?.go ? 0x35e07a : 0xe2394b) : 0x000000);
+      mat.color.setHex(on ? (st?.go ? 0x2f6f47 : 0x6e2029) : 0x2a3038);
+    });
   }
 
   setSceneryDetail(scale: number): void {

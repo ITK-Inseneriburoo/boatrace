@@ -1032,6 +1032,7 @@ export class Game {
     this.setPaused(false);
     // Sõidust lahkumine loenduse ajal jätaks tuled ekraanile
     this.hud.setStartLights(null);
+    this.track.setStartLights(null);
     this.startLightsTimer = 0;
     this.revving = false;
     this.perfectStartArmed = false;
@@ -1163,7 +1164,10 @@ export class Game {
     // Stardituled jäävad hetkeks rohelisena püsima ja kaovad siis
     if (this.startLightsTimer > 0) {
       this.startLightsTimer -= dt;
-      if (this.startLightsTimer <= 0) this.hud.setStartLights(null);
+      if (this.startLightsTimer <= 0) {
+        this.hud.setStartLights(null);
+        this.track.setStartLights(null);
+      }
     }
 
     if (this.state === "countdown") {
@@ -1181,7 +1185,9 @@ export class Game {
         this.sfx.countBlip();
       }
       // Tuled süttivad ükshaaval: 3 s → 1 lamp, 1 s → 3 lampi
-      this.hud.setStartLights(clamp(4 - Math.ceil(remaining), 0, 3));
+      const lit = clamp(4 - Math.ceil(remaining), 0, 3);
+      this.hud.setStartLights(lit);
+      this.track.setStartLights(lit);
       // Gaasi hoidmine loenduse ajal ei liiguta paati, aga kergitab pöördeid.
       // Viimasel 0,35 sekundil antud gaas = täiuslik start.
       this.revving = this.input.throttle > 0.15;
@@ -1213,6 +1219,7 @@ export class Game {
           this.sfx.countBlip(true);
         }
         this.hud.setStartLights(3, true);
+        this.track.setStartLights(3, true);
         this.startLightsTimer = 0.7;
         // Täiuslik start: õigel hetkel antud gaas annab lühikese tõuke
         if (this.perfectStartArmed && this.boat && !this.mpResume) {

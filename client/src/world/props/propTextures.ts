@@ -165,3 +165,28 @@ export function boostRingTexture(): THREE.CanvasTexture {
   boostTex.wrapT = THREE.ClampToEdgeWrapping;
   return boostTex;
 }
+
+let checkerTex: THREE.CanvasTexture | null = null;
+
+/** Ruudumuster stardi/finiši kaarele — must-valge, 8×2 ruutu tiili kohta */
+export function checkerTexture(): THREE.CanvasTexture {
+  if (checkerTex) return checkerTex;
+  const N = 64;
+  const c = document.createElement("canvas");
+  c.width = N;
+  c.height = N;
+  const g = c.getContext("2d")!;
+  const cell = N / 4;
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 4; x++) {
+      g.fillStyle = (x + y) % 2 === 0 ? "#f4f6f7" : "#1b2026";
+      g.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  checkerTex = new THREE.CanvasTexture(c);
+  checkerTex.colorSpace = THREE.SRGBColorSpace;
+  checkerTex.wrapS = checkerTex.wrapT = THREE.RepeatWrapping;
+  // Terav muster — ruudud ei tohi hägustuda
+  checkerTex.magFilter = THREE.NearestFilter;
+  return checkerTex;
+}
