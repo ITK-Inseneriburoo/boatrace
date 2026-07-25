@@ -21,7 +21,15 @@ export interface QualityTier {
   /** Partikliarvude kordaja: vihm, pritsmed ja maastikudetail */
   particleScale: number;
   /** Ookeani lisad */
-  ocean: { foamTex: boolean; shoreAlpha: boolean; planarRes: 0 | 512 | 1024 };
+  ocean: {
+    foamTex: boolean;
+    shoreAlpha: boolean;
+    planarRes: 0 | 512 | 1024;
+    /** Lähivõrgu segmendid ühel serval (220 = ~2,7 m samm) */
+    segments: number;
+  };
+  /** Kiiluvee render-targeti külg pikslites */
+  wakeRes: number;
   /** Maastiku splat-shaderi detail-normalmapid */
   terrainNormals: boolean;
   /** Veealune kaustika + märja liiva riba rannajoonel */
@@ -44,8 +52,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     hdriRes: "2k",
     anisotropy: 16,
     particleScale: 1.0,
-    ocean: { foamTex: true, shoreAlpha: true, planarRes: 1024 },
+    ocean: { foamTex: true, shoreAlpha: true, planarRes: 1024 , segments: 220 },
     terrainNormals: true,
+    wakeRes: 2048,
     caustics: true,
     glassTransmission: true,
   },
@@ -58,8 +67,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     hdriRes: "1k",
     anisotropy: 16,
     particleScale: 1.0,
-    ocean: { foamTex: true, shoreAlpha: true, planarRes: 512 },
+    ocean: { foamTex: true, shoreAlpha: true, planarRes: 512 , segments: 220 },
     terrainNormals: true,
+    wakeRes: 2048,
     caustics: true,
     glassTransmission: true,
   },
@@ -72,8 +82,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     hdriRes: "1k",
     anisotropy: 4,
     particleScale: 0.7,
-    ocean: { foamTex: true, shoreAlpha: false, planarRes: 0 },
+    ocean: { foamTex: true, shoreAlpha: false, planarRes: 0 , segments: 160 },
     terrainNormals: true,
+    wakeRes: 1024,
     caustics: false,
     glassTransmission: true,
   },
@@ -87,8 +98,9 @@ export const QUALITY_TIERS: Record<GraphicsLevel, QualityTier> = {
     hdriRes: "1k",
     anisotropy: 1,
     particleScale: 0.4,
-    ocean: { foamTex: false, shoreAlpha: false, planarRes: 0 },
+    ocean: { foamTex: false, shoreAlpha: false, planarRes: 0 , segments: 110 },
     terrainNormals: false,
+    wakeRes: 512,
     caustics: false,
     glassTransmission: false,
   },

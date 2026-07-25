@@ -60,6 +60,8 @@ function makeNoiseTexture(size = 256): THREE.DataTexture {
 export interface OceanTierCfg {
   foamTex: boolean;
   shoreAlpha: boolean;
+  /** Lähivõrgu tihedus: madalamal astmel vähem kolmnurki */
+  segments: number;
 }
 
 export class Ocean {
@@ -69,7 +71,7 @@ export class Ocean {
   private nearMesh: THREE.Mesh;
   private cellSize = NEAR_SIZE / NEAR_SEGS;
   private foamTex: THREE.Texture | null = null;
-  private tierCfg: OceanTierCfg = { foamTex: true, shoreAlpha: true };
+  private tierCfg: OceanTierCfg = { foamTex: true, shoreAlpha: true, segments: NEAR_SEGS };
 
   constructor() {
     this.material = new THREE.ShaderMaterial({
@@ -141,10 +143,20 @@ export class Ocean {
     this.nearMesh.add(farMesh);
   }
 
-  /** Graafikaastme lisad: vahutekstuur ja kalda-läbipaistvus (defines) */
+  /** Graafikaastme lisad: vahutekstuur, kalda-läbipaistvus ja võrgutihedus */
   applyTier(cfg: OceanTierCfg): void {
+    const segsChanged = cfg.segments !== this.tierCfg.segments;
     this.tierCfg = cfg;
     this.rebuildDefines();
+    // Võrgutihedus oli seni astmetest väljas: 220×220 = 48 841 tippu ka
+    // madalaimal astmel. Snap-samm sõltub lahtri suurusest, seega uuenda ka see.
+    if (segsChanged) {
+      const geo = new THREE.PlaneGeometry(NEAR_SIZE, NEAR_SIZE, cfg.segments, cfg.segments);
+      geo.rotateX(-Math.PI / 2);
+      this.nearMesh.geometry.dispose();
+      this.nearMesh.geometry = geo;
+      this.cellSize = NEAR_SIZE / cfg.segments;
+    }
   }
 
   /**

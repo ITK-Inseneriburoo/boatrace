@@ -16,6 +16,8 @@ export class WakeSystem {
   readonly texture: THREE.Texture;
   readonly worldMin: number;
   readonly worldSize: number;
+  /** RT külg pikslites — astmevahetusel on vaja teada, kas ehitada uus */
+  readonly res: number;
 
   private rt: THREE.WebGLRenderTarget;
   private scene = new THREE.Scene();
@@ -26,11 +28,11 @@ export class WakeSystem {
   private stampGeo: THREE.PlaneGeometry;
   private wedgeTex: THREE.CanvasTexture;
 
-  constructor(worldSize: number) {
+  constructor(worldSize: number, res = 2048) {
+    this.res = res;
     this.worldSize = worldSize;
     this.worldMin = -worldSize / 2;
-    const RES = 2048;
-    this.rt = new THREE.WebGLRenderTarget(RES, RES, {
+    this.rt = new THREE.WebGLRenderTarget(res, res, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: false,

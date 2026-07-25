@@ -70,5 +70,14 @@ export default defineConfig({
   build: {
     outDir: "dist",
     chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        // three eraldi tükiks: mängukoodi muutus ei tühista enam kasutaja
+        // vahemälust kogu bundle'it, vaid ainult rakenduse osa.
+        manualChunks(id) {
+          if (id.includes("node_modules/three/")) return "three";
+        },
+      },
+    },
   },
 });

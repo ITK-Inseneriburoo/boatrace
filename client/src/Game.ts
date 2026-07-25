@@ -41,7 +41,7 @@ import { WakeSystem } from "./world/WakeSystem";
 import { Rain } from "./world/Rain";
 import { VEHICLES } from "@shared/vehicles";
 import { clamp } from "@shared/math";
-import { QUALITY_TIERS, lowerLevel, setCurrentTier, type QualityTier } from "./core/Quality";
+import { QUALITY_TIERS, currentTier, lowerLevel, setCurrentTier, type QualityTier } from "./core/Quality";
 import { setTextureQuality } from "./core/Textures";
 import { setCurrentEnvIntensity, applyEnvIntensityTo } from "./world/env";
 import { PlanarReflection } from "./world/PlanarReflection";
@@ -406,7 +406,7 @@ export class Game {
     // 2048² RGBA ≈ 16 MB VRAM — vana PEAB vabastama, muidu kuhjub iga
     // rajavahetusega.
     this.wake?.dispose();
-    this.wake = new WakeSystem(size);
+    this.wake = new WakeSystem(size, currentTier.wakeRes);
     this.ocean.setWakeTexture(this.wake.texture, -size / 2, size / 2, size, -size);
   }
 
@@ -475,7 +475,18 @@ export class Game {
     // maastikudetailini — vihm ja pritsmed olid madalal ja ultral identsed.
     this.effects.setDetail(tier.particleScale);
     this.rain.setDetail(tier.particleScale);
-    this.ocean.applyTier({ foamTex: tier.ocean.foamTex, shoreAlpha: tier.ocean.shoreAlpha });
+    // Kiiluvee RT sõltub astmest; 2048² on ~16 MB, madalal astmel 512² = 1 MB
+    if (this.wake && this.wake.res !== tier.wakeRes) {
+      const size = this.track.terrain.size;
+      this.wake.dispose();
+      this.wake = new WakeSystem(size, tier.wakeRes);
+      this.ocean.setWakeTexture(this.wake.texture, -size / 2, size / 2, size, -size);
+    }
+    this.ocean.applyTier({
+      foamTex: tier.ocean.foamTex,
+      shoreAlpha: tier.ocean.shoreAlpha,
+      segments: tier.ocean.segments,
+    });
 
     // Planar-peegeldus (korge/ultra)
     const res = tier.ocean.planarRes;
