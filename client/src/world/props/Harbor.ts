@@ -34,12 +34,12 @@ const dress = async (
   applyPbr(mat, set, repeat);
   mat.color.set(tint);
 };
-void dress(wood, "/textures/harbor/planks", 2, 0xffffff);
-void dress(woodDark, "/textures/harbor/planks", 2, 0x8a8078);
-void dress(concrete, "/textures/harbor/concrete", 2, 0xffffff);
-void dress(stone, "/textures/terrain/rock", 1, 0xdddddd);
-void dress(steel, "/textures/harbor/metal", 1, 0x9aa2a8);
-void dress(rust, "/textures/harbor/rust", 1, 0xffffff);
+void dress(wood, "textures/harbor/planks", 2, 0xffffff);
+void dress(woodDark, "textures/harbor/planks", 2, 0x8a8078);
+void dress(concrete, "textures/harbor/concrete", 2, 0xffffff);
+void dress(stone, "textures/terrain/rock", 1, 0xdddddd);
+void dress(steel, "textures/harbor/metal", 1, 0x9aa2a8);
+void dress(rust, "textures/harbor/rust", 1, 0xffffff);
 
 /** Puitkai vaiadel — pikkus piki lokaalset +Z */
 function buildKai(scale: number, colliders: ColliderSet, world: THREE.Matrix4): THREE.Group {

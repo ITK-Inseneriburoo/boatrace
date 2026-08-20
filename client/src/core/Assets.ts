@@ -25,7 +25,7 @@ export function loadModel(name: string, matte = true): Promise<THREE.Group | nul
   let p = cache.get(key);
   if (!p) {
     p = trackAsset(loader
-      .loadAsync(`/models/${name}.glb`)
+      .loadAsync(`models/${name}.glb`)
       .then((gltf) => {
         const g = gltf.scene;
         g.traverse((o) => {
@@ -89,13 +89,13 @@ export function loadModel(name: string, matte = true): Promise<THREE.Group | nul
 export async function preloadWorldAssets(renderer?: THREE.WebGLRenderer): Promise<void> {
   const tasks: Promise<void>[] = [];
   for (const base of [
-    "/textures/terrain/sand",
-    "/textures/terrain/grass",
-    "/textures/terrain/rock",
-    "/textures/harbor/planks",
-    "/textures/harbor/concrete",
-    "/textures/harbor/metal",
-    "/textures/harbor/rust",
+    "textures/terrain/sand",
+    "textures/terrain/grass",
+    "textures/terrain/rock",
+    "textures/harbor/planks",
+    "textures/harbor/concrete",
+    "textures/harbor/metal",
+    "textures/harbor/rust",
   ]) {
     tasks.push(loadPbrSet(base).then((set) => {
       if (!set || !renderer) return;

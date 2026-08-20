@@ -279,7 +279,7 @@ export class MainMenu implements Screen {
         { class: "center-wrap menu-wrap" },
         h("img", {
           class: "menu-logo",
-          src: "/brand/boatrace-logo.svg",
+          src: "brand/boatrace-logo.svg",
           alt: "BOATRACE",
         }),
         h(
@@ -292,7 +292,7 @@ export class MainMenu implements Screen {
             mobileTabs,
             h("img", {
               class: "panel-brand",
-              src: "/brand/logo-ITK-white.svg",
+              src: "brand/logo-ITK-white.svg",
               alt: "ITK Inseneribüroo",
             }),
           ),
@@ -313,7 +313,7 @@ export class MainMenu implements Screen {
               section(h("div", { class: "field" }, h("label", {}, t("menu.soiduk")), vehicles)),
               h("img", {
                 class: "menu-mobile-player-logo",
-                src: "/brand/boatrace-logo.svg",
+                src: "brand/boatrace-logo.svg",
                 alt: "",
                 "aria-hidden": "true",
               }),
@@ -337,7 +337,7 @@ export class MainMenu implements Screen {
               ),
               h("img", {
                 class: "menu-mobile-race-logo",
-                src: "/brand/boatrace-logo.svg",
+                src: "brand/boatrace-logo.svg",
                 alt: "",
                 "aria-hidden": "true",
               }),

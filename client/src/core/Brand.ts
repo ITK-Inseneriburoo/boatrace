@@ -32,7 +32,7 @@ function makeTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
 
 /** ITK lipp: valge kangas, sinine logo, sinine äärisriba */
 export async function flagTexture(): Promise<THREE.Texture | null> {
-  const img = await loadImage("/brand/logo-ITK.svg");
+  const img = await loadImage("brand/logo-ITK.svg");
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 320;
@@ -47,7 +47,7 @@ export async function flagTexture(): Promise<THREE.Texture | null> {
 
 /** Stardibänner: kordvad logod + tekst */
 export async function bannerTexture(): Promise<THREE.Texture | null> {
-  const img = await loadImage("/brand/logo-ITK-white.svg");
+  const img = await loadImage("brand/logo-ITK-white.svg");
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 128;
@@ -68,7 +68,7 @@ export async function bannerTexture(): Promise<THREE.Texture | null> {
 
 /** Laohoone silt: logo + osakonna nimi (elektri/kütte/venti/vee projekteerimine) */
 export async function signTexture(text: string): Promise<THREE.Texture | null> {
-  const img = await loadImage("/brand/logo-ITK.svg");
+  const img = await loadImage("brand/logo-ITK.svg");
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 256;
@@ -90,7 +90,7 @@ export async function signTexture(text: string): Promise<THREE.Texture | null> {
 
 /** Õhupalli valge graafiline märk ilma ITK tekstita (läbipaistev taust) */
 export async function balloonLogoTexture(): Promise<THREE.Texture | null> {
-  const img = await loadImage("/brand/logo-ITK-white.svg");
+  const img = await loadImage("brand/logo-ITK-white.svg");
   if (!img) return null;
   const c = document.createElement("canvas");
   c.width = 512;
@@ -102,7 +102,7 @@ export async function balloonLogoTexture(): Promise<THREE.Texture | null> {
 
 /** Laeva küljelogo (läbipaistev taust) */
 export async function shipLogoTexture(): Promise<THREE.Texture | null> {
-  const img = await loadImage("/brand/logo-ITK-white.svg");
+  const img = await loadImage("brand/logo-ITK-white.svg");
   if (!img) return null;
   const c = document.createElement("canvas");
   c.width = 512;

@@ -55,7 +55,7 @@ export const WEATHERS: Record<WeatherId, WeatherPreset> = {
     // kloofendal "48d" = 48° elevatsioon) — vari ja glitter joonduvad taevaga
     sunElevation: 48,
     sunAzimuth: 55.7,
-    hdri: "/env/kloofendal_48d_partly_cloudy_puresky",
+    hdri: "env/kloofendal_48d_partly_cloudy_puresky",
     envMapIntensity: 1.0,
     hdriHemiIntensity: 0.15,
     sunBoost: 4,

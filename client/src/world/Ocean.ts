@@ -128,7 +128,7 @@ export class Ocean {
     this.group.add(this.nearMesh);
 
     // Vahutekstuur (valikuline — 404 korral jääb ühtlane vahuvärv)
-    this.ready = loadTexture("/textures/water/foam_1k_color.webp", true).then((tex) => {
+    this.ready = loadTexture("textures/water/foam_1k_color.webp", true).then((tex) => {
       if (!tex) return;
       this.foamTex = tex;
       this.material.uniforms.uFoamTex.value = tex;

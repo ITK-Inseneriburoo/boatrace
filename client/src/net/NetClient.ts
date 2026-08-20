@@ -33,7 +33,8 @@ export class NetClient {
 
   private open(): void {
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    this.ws = new WebSocket(`${proto}://${location.host}/ws`);
+    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+    this.ws = new WebSocket(`${proto}://${location.host}${base}/ws`);
 
     this.ws.onopen = () => {
       this.reconnectDelay = 500;

@@ -38,7 +38,7 @@ const railMat = new THREE.MeshStandardMaterial({
 });
 const pontoonMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c6, roughness: 0.72 });
 // Puidusüü reljeef pontoonidele ja kurbidele; 404 → jääb lihtvärv
-void loadPbrSet("/textures/harbor/planks").then((set) => {
+void loadPbrSet("textures/harbor/planks").then((set) => {
   if (!set?.normal) return;
   for (const m of [sideMat, pontoonMat]) {
     m.normalMap = set.normal;

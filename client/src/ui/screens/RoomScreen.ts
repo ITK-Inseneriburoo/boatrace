@@ -105,7 +105,7 @@ export class RoomScreen implements Screen {
           { class: "panel room-panel center-wrap", style: "gap:14px;min-width:640px" },
           h("img", {
             class: "panel-brand",
-            src: "/brand/logo-ITK-white.svg",
+            src: "brand/logo-ITK-white.svg",
             alt: "ITK Inseneribüroo",
           }),
           this.titleEl,

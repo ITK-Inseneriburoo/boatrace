@@ -63,7 +63,7 @@ export function buildObstacleMeshes(
     });
     // PBR-kivikate triplanaarselt (geomeetrial pole UV-sid); flat-shading
     // asendub normal-mapiga. 404 → jääb praegune lihtvärv.
-    void loadPbrSet("/textures/terrain/rock").then((set) => {
+    void loadPbrSet("textures/terrain/rock").then((set) => {
       if (!set) return;
       mat.flatShading = false;
       mat.color.set(0xcfcabd);
@@ -93,7 +93,7 @@ export function buildObstacleMeshes(
     logGeo.rotateZ(Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ color: 0x6b4f33, roughness: 0.9 });
     // Ainult puidusüü reljeef (planke-albedo näeks palgil imelik välja)
-    void loadPbrSet("/textures/harbor/planks").then((set) => {
+    void loadPbrSet("textures/harbor/planks").then((set) => {
       if (!set?.normal) return;
       mat.normalMap = set.normal;
       mat.needsUpdate = true;

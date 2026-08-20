@@ -198,9 +198,9 @@ export class Terrain {
     // loodustekstuurid muudaks kaid liivarannaks
     if (track.palette?.kunstkate) return;
     const [sand, grass, rock] = await Promise.all([
-      loadPbrSet("/textures/terrain/sand"),
-      loadPbrSet("/textures/terrain/grass"),
-      loadPbrSet("/textures/terrain/rock"),
+      loadPbrSet("textures/terrain/sand"),
+      loadPbrSet("textures/terrain/grass"),
+      loadPbrSet("textures/terrain/rock"),
     ]);
     if (!sand || !grass || !rock) return;
 

@@ -2,7 +2,10 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { fileURLToPath } from "node:url";
 
+const base = process.env.BASE_PATH ?? "/";
+
 export default defineConfig({
+  base,
   plugins: [
     VitePWA({
       registerType: "autoUpdate",
@@ -64,7 +67,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/ws": { target: "ws://localhost:8090", ws: true },
+      [`${base.replace(/\/$/, "")}/ws`]: { target: "ws://localhost:8090", ws: true },
     },
   },
   build: {

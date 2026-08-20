@@ -108,7 +108,7 @@ export class Hud {
       h("img", {
         class: "hud-item panel-brand",
         id: "hud-brand",
-        src: "/brand/logo-ITK-white.svg",
+        src: "brand/logo-ITK-white.svg",
         alt: "ITK Inseneribüroo",
       }),
       this.legendEl,
